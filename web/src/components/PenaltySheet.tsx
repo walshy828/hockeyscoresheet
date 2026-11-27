@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { fmtToi } from '../../../shared/src/derive.ts';
 import { useGame } from '../ctx.ts';
-import { describe, pLabel, sideName, timeLabel } from '../describe.ts';
+import { describe, pLabel, penaltyResult, sideName, timeLabel } from '../describe.ts';
 import { Confirm, Sheet } from './ui.tsx';
 
 /** A penalty on the board: details, with a confirm-first "remove from board" for the scorer. */
@@ -35,6 +35,8 @@ export function PenaltySheet({ id, onClose, onEdit }: { id: string; onClose: () 
   if (x.servedBy) rows.push(['Served by', pLabel(game, x.servedBy)]);
   if (x.noPP) rows.push(['Power play', 'None (player serves alone)']);
   if (x.notes) rows.push(['Notes', x.notes]);
+  const res = penaltyResult(game, d, p);
+  if (res) rows.push(['Result', res.text]);
   return (
     <Sheet title={describe(game, p.ev).title} onClose={onClose}>
       <table className="t"><tbody>{rows.map(([k, v]) => <tr key={k}><td className="muted">{k}</td><td>{v}</td></tr>)}</tbody></table>

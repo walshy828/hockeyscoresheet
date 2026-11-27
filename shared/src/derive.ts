@@ -12,7 +12,11 @@ export interface PlayerStat {
 }
 
 /** `goalie` is the netminder who was in goal for the team scored against (null = empty net, undefined = not tracked). */
-export interface GoalRec { ev: GameEvent; d: GoalData; t: number; home: number; away: number; goalie?: string | null }
+export interface GoalRec {
+  ev: GameEvent; d: GoalData; t: number; home: number; away: number; goalie?: string | null;
+  /** skaters on the ice for each team when it went in (from the shift log) */
+  onIce: Record<Side, string[]>;
+}
 export interface GoalieChange { ev: GameEvent; side: Side; player: string | null; t: number }
 export interface ShotRec { ev: GameEvent; d: ShotData; t: number }
 export interface FaceoffRec { ev: GameEvent; d: FaceoffData; t: number }
@@ -242,7 +246,8 @@ export function derive(allEvents: GameEvent[], game: Game, now: number = Date.no
             else { act.end = t; act.endedByGoal = true; }
           }
         }
-        d.goals.push({ ev: e, d: x, t, home: d.score.home, away: d.score.away, goalie: d.goalie[opp] });
+        const skaters = (s: Side) => [...d.onIce[s]].filter((id) => posOf.get(id) !== 'G');
+        d.goals.push({ ev: e, d: x, t, home: d.score.home, away: d.score.away, goalie: d.goalie[opp], onIce: { home: skaters('home'), away: skaters('away') } });
         break;
       }
       case 'shot': {
@@ -330,4 +335,27 @@ export function fmtClock(sec: number): string {
 export function fmtToi(sec: number): string {
   const s = Math.round(sec);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+export interface PenaltyOutcome {
+  /** still running */
+  active: boolean;
+  /** goals by the other team while it was on the board */
+  against: GoalRec[];
+  /** short-handed goals by the penalized team */
+  shortHanded: GoalRec[];
+}
+
+/**
+ * What happened while a penalty was on the board. `null` for penalties that don't leave the team short
+ * (misconducts). A goal at the moment a penalty is called (delayed penalty) doesn't count.
+ */
+export function penaltyOutcome(d: Derived, p: PenaltyRec): PenaltyOutcome | null {
+  if (p.d.noPP) return null;
+  const during = d.goals.filter((g) => g.t >= p.start && g.t <= p.end && (g.t > p.start || g.ev.wall > p.ev.wall));
+  return {
+    active: !p.removed && d.nowElapsed < p.end,
+    against: during.filter((g) => g.d.team !== p.d.team),
+    shortHanded: during.filter((g) => g.d.team === p.d.team),
+  };
 }

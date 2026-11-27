@@ -109,8 +109,8 @@ export interface GameEvent {
 
 /* Typed payloads (documentation / helpers) */
 export interface ClockData { running: boolean; remaining: number; period: number }
-/** `keepPenalty` = a power-play goal that does NOT release the opponent's penalty. */
-export interface GoalData { team: Side; scorer?: string; assists: string[]; strength: Strength; keepPenalty?: boolean; x?: number; y?: number }
+/** `keepPenalty` = a power-play goal that does NOT release the opponent's penalty. `tags` = how it happened (GOAL_TAGS ids). */
+export interface GoalData { team: Side; scorer?: string; assists: string[]; strength: Strength; keepPenalty?: boolean; x?: number; y?: number; tags?: string[]; notes?: string }
 /** `blocker` is the defending player who blocked it; `strength` is the shooting team's strength when taken. */
 export interface ShotData { team: Side; player?: string; result: 'save' | 'miss' | 'block'; blocker?: string; strength?: Strength; x?: number; y?: number }
 /** `team` is the winning side; `player`/`loser` are the winner's and loser's player ids (either may be unknown). `dot` is a FACEOFF_DOTS id. */

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameEvent, Player, PenaltyCategory, Side, Strength } from '../../../shared/src/types.ts';
-import { fmtClock, fmtToi, activePenalties, strengthNow, penaltyReleasedBy, other as otherSide } from '../../../shared/src/derive.ts';
+import { fmtClock, fmtToi, activePenalties, strengthNow, penaltyReleasedBy, other as otherSide, type GoalRec } from '../../../shared/src/derive.ts';
 import { defaultCategory, penaltyCategories, penaltyTypes, periodName } from '../../../shared/src/rules.ts';
 import { STRENGTH_INFO, defenderAt, dotById, rinkEnds } from '../../../shared/src/rink.ts';
 import { useGame } from '../ctx.ts';
@@ -10,7 +10,7 @@ import type { ActionInit } from '../components/ActionSheet.tsx';
 import { GoalieSheet, goalieLabel } from '../components/GoalieSheet.tsx';
 import { VoiceButton } from '../components/Voice.tsx';
 import { PlayerChip, Sheet, TeamName, UndoButton, sortPlayers, toast } from '../components/ui.tsx';
-import { describe, pLabel, sideName } from '../describe.ts';
+import { describe, pLabel, penaltyResult, sideName } from '../describe.ts';
 import { teamVars, useIsDark, useLocalSetting } from '../theme.ts';
 import { ScratchButton } from '../components/ScratchPad.tsx';
 import { EditSheet, LocPin } from './Log.tsx';
@@ -25,6 +25,7 @@ import { WhenField } from '../components/WhenField.tsx';
 import type { ClockTime } from '../actions.ts';
 import { useMarkers } from './Score.tsx';
 import { useUnits } from '../units.ts';
+import { GOAL_TAGS } from '../../../shared/src/tags.ts';
 
 const other = (s: Side): Side => (s === 'home' ? 'away' : 'home');
 const STRENGTHS: Strength[] = ['EV', 'PP', 'SH', 'EN', 'PS'];
@@ -148,10 +149,10 @@ export function LandscapeScore(nav: Nav) {
           {view === 'feed' ? (
             <div className="ls-feed">
               {feed.length === 0 && <div className="muted" style={{ padding: 12 }}>{d.events.length ? 'No events match the filter.' : 'Nothing recorded yet.'}</div>}
-              {feed.map((e) => { const x = describe(game, e); return (
+              {feed.map((e) => { const x = describe(game, e); const pr = e.type === 'penalty' ? d.penalties.find((p) => p.ev.id === e.id) : undefined; const res = pr && penaltyResult(game, d, pr); return (
                 <button key={e.id} className="ls-row" onClick={() => editEvent(e)}>
                   <b>{periodName(e.period, game.rules)} {fmtClock(e.clock)}</b>{x.team ? <i className={`dot ${x.team}`} /> : <i className="dot" />}
-                  <span>{x.title}{x.sub && <small>{x.sub}</small>}</span>
+                  <span>{x.title}{x.sub && <small>{x.sub}</small>}{res && <small className={`penres ${res.tone}`}>{res.text}</small>}</span>
                   <LocPin e={e} />
                 </button>); })}
             </div>
@@ -172,6 +173,46 @@ export function LandscapeScore(nav: Nav) {
       {flow && (flow.kind === 'faceoff' ? <FaceoffFlow key="f" init={{ team: flow.team, player: flow.player, x: flow.x, y: flow.y }} onClose={() => setFlow(null)} /> : flow.kind === 'ice' ? <IceFlow key="i" init={flow} onClose={() => setFlow(null)} /> : flow.kind === 'shot' ? <ShotFlow key="s" init={flow} onClose={() => setFlow(null)} /> : <PenaltyFlow key="p" init={flow} onClose={() => setFlow(null)} />)}
       {editing && <EditSheet e={editing} onClose={() => setEditing(null)} />}
       {penId && <PenaltySheet id={penId} onClose={() => setPenId(null)} onEdit={() => { const e = d.events.find((x) => x.id === penId); setPenId(null); if (e) editEvent(e); }} />}
+    </div>
+  );
+}
+
+/** Right after a goal (play is stopped anyway): tag how it happened and add a note, saved as you tap. */
+function GoalHow({ goal }: { goal: GoalRec }) {
+  const { game, actions } = useGame();
+  const [note, setNote] = useState(goal.d.notes ?? '');
+  const [noteOpen, setNoteOpen] = useState(!!goal.d.notes);
+  const saved = useRef(goal.d.notes ?? '');
+  const latest = useRef(note); latest.current = note;
+  const saveNote = () => {
+    const v = latest.current.trim();
+    if (v === saved.current) return;
+    saved.current = v;
+    void actions.edit(goal.ev.id, { notes: v || null });
+  };
+  // the bar disappears when the next faceoff is recorded: keep whatever was typed
+  useEffect(() => saveNote, []);
+  return (
+    <div className="ls-how">
+      <div className="ls-how-head">
+        <span className="small"><i className={`dot ${goal.d.team}`} style={{ display: 'inline-block', marginRight: 6 }} />Goal {goal.d.scorer ? pLabel(game, goal.d.scorer, true) : sideName(game, goal.d.team)} — how did it happen?</span>
+        {!noteOpen && <button className="btn sm ghost" onClick={() => setNoteOpen(true)}>＋ Note</button>}
+      </div>
+      <TagPicker value={goal.d.tags ?? []} onChange={(v) => void actions.edit(goal.ev.id, { tags: v.length ? v : null })} />
+      {noteOpen && <input className="lf-note" autoFocus={!goal.d.notes} placeholder="What happened? (saved when you leave the box)" aria-label="Goal note" value={note}
+        onChange={(e) => setNote(e.target.value)} onBlur={saveNote} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />}
+    </div>
+  );
+}
+
+/** Toggle chips for GOAL_TAGS. */
+function TagPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+  return (
+    <div className="tagchips" role="group" aria-label="How the goal happened">
+      {GOAL_TAGS.map((t) => {
+        const on = value.includes(t.id);
+        return <button key={t.id} className={`tagchip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => onChange(on ? value.filter((x) => x !== t.id) : [...value, t.id])}>{t.label}</button>;
+      })}
     </div>
   );
 }
@@ -213,8 +254,10 @@ function WhistleBar({ dot, setDot, rinkShown, onMore }: { dot?: string; setDot: 
     setDot(undefined);
   };
   const who = (s: Side) => { const id = taker(s); return id ? pLabel(game, id, true) : '?'; };
+  const goal = last?.type === 'goal' ? d.goals.find((g) => g.ev.id === last.id) : undefined;
   return (
     <div className="ls-whistle" role="group" aria-label="Next faceoff">
+      {goal && <GoalHow key={goal.ev.id} goal={goal} />}
       <div className="ls-whistle-info">
         <span>⚪ <b>{dt ? dt.label : rinkShown ? 'Tap a dot' : 'Dot not set'}</b></span>
         <span className="muted">{who('home')} vs {who('away')}</span>
@@ -434,6 +477,8 @@ function ShotFlow({ init, onClose }: { init: Flow; onClose: () => void }) {
   const [goalieOpen, setGoalieOpen] = useState(false);
   const [atTime, setAtTime] = useState<ClockTime | null>(edit ? { period: edit.period, clock: edit.clock } : null);
   const [release, setRelease] = useState(true);
+  const [tags, setTags] = useState<string[]>(() => ed?.tags ?? []);
+  const [note, setNote] = useState<string>(ed?.notes ?? '');
   const saving = useRef(false);
   const vars = useTeamVars(team);
   const auto = strengthNow(d, team);
@@ -461,10 +506,10 @@ function ShotFlow({ init, onClose }: { init: Flow; onClose: () => void }) {
       // null (not undefined) so cleared values survive JSON sync
       const loc2 = { x: loc?.x ?? null, y: loc?.y ?? null };
       const patch = r === 'goal'
-        ? { team, scorer: w.shooter ?? null, assists: [w.a1, w.a2].filter(Boolean), strength: str, ...loc2 }
+        ? { team, scorer: w.shooter ?? null, assists: [w.a1, w.a2].filter(Boolean), strength: str, tags: tags.length ? tags : null, notes: note.trim() || null, ...loc2 }
         : { team, player: w.shooter ?? null, result: r, blocker: r === 'block' ? w.blocker ?? null : null, strength: str, ...loc2 };
       await actions.edit(edit.id, patch, when?.period, when?.clock);
-    } else if (r === 'goal') await actions.goal({ team, scorer: w.shooter, assists: [w.a1, w.a2].filter(Boolean) as string[], strength: str, ...(rel && !release ? { keepPenalty: true } : {}), ...at }, when);
+    } else if (r === 'goal') await actions.goal({ team, scorer: w.shooter, assists: [w.a1, w.a2].filter(Boolean) as string[], strength: str, ...(rel && !release ? { keepPenalty: true } : {}), ...(tags.length ? { tags } : {}), ...(note.trim() ? { notes: note.trim() } : {}), ...at }, when);
     else await actions.shot({ team, player: w.shooter, result: r, blocker: r === 'block' ? w.blocker : undefined, strength: str, ...at }, when);
     onClose();
   };
@@ -500,7 +545,7 @@ function ShotFlow({ init, onClose }: { init: Flow; onClose: () => void }) {
 
   return (
     <div className="lf team-tint" style={vars} role="dialog" aria-modal="true" aria-label={isGoal ? 'Goal' : 'Shot'}>
-      <FlowHead team={team} setTeam={changeTeam} onClose={onClose} onDone={() => void save()} canDone label={edit ? 'Save' : isGoal ? 'Save goal' : 'Save'} onDelete={edit ? () => void remove() : undefined} />
+      <FlowHead team={team} setTeam={changeTeam} onClose={onClose} onDone={() => void save()} canDone label="Save" onDelete={edit ? () => void remove() : undefined} />
       <div className="lf-body">
         <div className="lf-rink">
           <Rink vertical={false} maxVh={62} pending={loc} perspective={team} leftTeam={leftTeam} leftLabel={leftLabel} rightLabel={rightLabel} onTap={(x, y) => setLoc({ x, y })} />
@@ -518,6 +563,13 @@ function ShotFlow({ init, onClose }: { init: Flow; onClose: () => void }) {
             <button className={`chip ${who[cur] === undefined ? 'on' : ''}`} onClick={() => pick(undefined)}><span>?</span><small>unknown</small></button>
             {rest.map((p) => chip(p))}
           </div>
+          {isGoal && (
+            <div className="lf-how">
+              <div className="muted small">How it happened (optional){edit ? '' : ' — tap before the last assist, or add them on the whistle bar after'}</div>
+              <TagPicker value={tags} onChange={setTags} />
+              <input className="lf-note" placeholder="Note (optional)" aria-label="Goal note" value={note} onChange={(e) => setNote(e.target.value)} />
+            </div>
+          )}
           {rel && (
             <label className="lf-opt"><input type="checkbox" checked={release} onChange={(e) => setRelease(e.target.checked)} />
               End {sideName(game, rel.d.team)}{rel.d.player ? ' ' + pLabel(game, rel.d.player, true) : ''} {rel.d.label} penalty (power-play goal)</label>

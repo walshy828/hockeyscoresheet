@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { derive, strengthNow } from './derive.ts';
+import { derive, penaltyOutcome, strengthNow } from './derive.ts';
 import { PRESETS } from './rules.ts';
 import type { Game, GameEvent } from './types.ts';
 import { parseVoice } from './voice.ts';
@@ -174,5 +174,36 @@ describe('voice', () => {
       const back = derive([...base(), p, end, ev('void', 1, 700, { target: end.id })], game, 0);
       expect(strengthNow(back, 'away')).toBe('PP');
     });
+  });
+});
+
+describe('penalty outcome', () => {
+  it('lists the power-play goal that ended a minor and who was on the ice for it', () => {
+    const pen = ev('penalty', 1, 800, { team: 'home', player: 'h1', code: 'TRIP', label: 'Tripping', minutes: 2 });
+    const evs = [
+      ev('shift', 1, 900, { team: 'home', player: 'h2', action: 'on' }),
+      ev('shift', 1, 900, { team: 'away', player: 'a1', action: 'on' }),
+      pen,
+      ev('goal', 1, 750, { team: 'away', scorer: 'a1', assists: [], strength: 'PP', tags: ['rebound'] }),
+    ];
+    const d = derive(evs, game, 0);
+    const o = penaltyOutcome(d, d.penalties[0])!;
+    expect(o.against.map((g) => g.d.scorer)).toEqual(['a1']);
+    expect(o.shortHanded).toEqual([]);
+    expect(o.against[0].onIce).toEqual({ home: ['h2'], away: ['a1'] });
+    expect(d.goals[0].d.tags).toEqual(['rebound']);
+  });
+
+  it('a kill with a short-handed goal; misconducts have no outcome', () => {
+    const evs = [
+      ev('penalty', 1, 800, { team: 'home', code: 'TRIP', label: 'Tripping', minutes: 2 }),
+      ev('goal', 1, 760, { team: 'home', scorer: 'h1', assists: [], strength: 'SH' }),
+      ev('penalty', 1, 700, { team: 'away', code: 'MIS', label: 'Misconduct', minutes: 10, noPP: true }),
+    ];
+    const d = derive(evs, game, 0);
+    const o = penaltyOutcome(d, d.penalties[0])!;
+    expect(o.against).toEqual([]);
+    expect(o.shortHanded.map((g) => g.d.scorer)).toEqual(['h1']);
+    expect(penaltyOutcome(d, d.penalties[1])).toBeNull();
   });
 });

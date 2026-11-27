@@ -109,8 +109,16 @@ export function useActions(game: Game, events: GameEvent[], d: Derived): Actions
       },
       penalty: async (x, at) => {
         lastTeam.current = x.team;
-        const e = await emit('penalty', x, at);
-        withUndo(`${nm(x.team)} ${x.label} ${x.minutes}min`, e);
+        // whoever serves it goes to the box: take them off the ice so on-ice tracking stays right.
+        // Both events share a group so Undo removes them together.
+        const box = x.servedBy ?? x.player;
+        const toBox = !at && !!box && dRef.current.onIce[x.team].has(box);
+        const grp = toBox ? uid() : undefined;
+        const e = await emit('penalty', grp ? { ...x, grp } : x, at);
+        const off = toBox ? await emit('shift', { team: x.team, player: box, action: 'off', grp }) : undefined;
+        const label = `${nm(x.team)} ${x.label} ${x.minutes}min${off ? ` · ${pLabel(gRef.current, box, true)} off the ice` : ''}`;
+        if (off) toast(label, { label: 'Undo', fn: () => void Promise.all([voidEvent(e.id), voidEvent(off.id)]) });
+        else withUndo(label, e);
       },
       endPenalty: async (id) => {
         const p = dRef.current.penalties.find((r) => r.ev.id === id);

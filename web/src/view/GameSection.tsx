@@ -4,7 +4,8 @@ import { fmtClock, fmtToi } from '../../../shared/src/derive.ts';
 import { pct, periodCount, sum, teamPeriods, totalLine, type PeriodLine } from '../../../shared/src/insights.ts';
 import { periodName } from '../../../shared/src/rules.ts';
 import { useGame } from '../ctx.ts';
-import { pLabel, sideName } from '../describe.ts';
+import { pLabel, penaltyResult, sideName } from '../describe.ts';
+import { tagLabels } from '../../../shared/src/tags.ts';
 import { sortPlayers } from '../components/ui.tsx';
 import { Compare } from '../tabs/Stats.tsx';
 import { Card, TeamToggle, svPct, useFocus } from './parts.tsx';
@@ -151,6 +152,8 @@ function Summaries() {
                 <div className="grow">
                   <b>{x.d.scorer ? pLabel(game, x.d.scorer) : sideName(game, x.d.team)}</b> <span className="muted small">{x.d.strength}</span>
                   <div className="muted small">{x.d.assists?.length ? 'Assists: ' + x.d.assists.map((a) => pLabel(game, a)).join(', ') : 'Unassisted'}{x.goalie !== undefined && ` · vs ${x.goalie ? pLabel(game, x.goalie, true) : 'empty net'}`}</div>
+                  {(x.d.tags?.length || x.d.notes) ? <div className="small">{[tagLabels(x.d.tags), x.d.notes].filter(Boolean).join(' — ')}</div> : null}
+                  {x.onIce[x.d.team].length > 0 && <div className="muted small">On ice: {x.onIce[x.d.team].map((id) => pLabel(game, id, true)).join(' ')}{x.onIce[x.d.team === 'home' ? 'away' : 'home'].length ? ` · against ${x.onIce[x.d.team === 'home' ? 'away' : 'home'].map((id) => pLabel(game, id, true)).join(' ')}` : ''}</div>}
                 </div>
                 <b>{x.away}–{x.home}</b>
               </div>
@@ -167,7 +170,7 @@ function Summaries() {
               <div className="logrow" key={x.ev.id}>
                 <div className="when"><b>{fmtClock(x.ev.clock)}</b></div>
                 <span className={`dot ${x.d.team}`} />
-                <div className="grow"><b>{x.d.player ? pLabel(game, x.d.player) : sideName(game, x.d.team)}</b><div className="muted small">{x.d.label}{x.endedByGoal ? ' · ended by PP goal' : ''}</div></div>
+                <div className="grow"><b>{x.d.player ? pLabel(game, x.d.player) : sideName(game, x.d.team)}</b><div className="muted small">{x.d.label}</div>{(() => { const r = penaltyResult(game, d, x); return r && <div className={`small penres ${r.tone}`}>{r.text}</div>; })()}</div>
                 <b>{x.d.minutes}′</b>
               </div>
             ))}

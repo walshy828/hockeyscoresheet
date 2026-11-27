@@ -595,3 +595,16 @@ table.mx { border-collapse: separate; border-spacing: 3px; font-size: 13px; font
   .ls:not(.vw) .ls-whistle { padding: 6px; }
   .ls:not(.vw) .ls-whistle-win .fo-win { min-height: 50px; font-size: 15px; }
 }
+
+/* goal "how it happened" tags */
+.tagchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tagchip { min-height: 40px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--glass-edge); background: var(--glass-2); box-shadow: inset 0 1px 0 var(--glass-hi); font-size: 14px; font-weight: 650; touch-action: manipulation; }
+.tagchip.on { background: color-mix(in srgb, var(--ok-fill) 75%, #fff); color: #03130b; border-color: color-mix(in srgb, var(--ok-fill) 60%, #fff); }
+.lf-how { display: flex; flex-direction: column; gap: 6px; }
+.ls-how { display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.ls-how-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ls-how .tagchips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.ls-how .tagchip { flex: none; }
+/* penalty result text */
+.penres { font-weight: 700; }
+.penres.good { color: var(--ok); } .penres.bad { color: var(--bad); } .penres.live { color: var(--warn); }
