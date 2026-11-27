@@ -126,6 +126,8 @@ export function Rink({ markers = [], pending, onTap, onMarker, vertical, heat, m
   };
   const tap = (e: React.MouseEvent) => {
     if (held.current) { held.current = false; return; }
+    // a tap away from a pinned bubble just closes it, so it doesn't also record something
+    if (tip?.pinned) { setTip(null); return; }
     setTip(null);
     if (!onTap || !g.current || !svg.current) return;
     const { x, y } = toRink(e);

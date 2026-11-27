@@ -539,3 +539,37 @@ table.mx { border-collapse: separate; border-spacing: 3px; font-size: 13px; font
 .result { font-size: 30px; font-weight: 800; letter-spacing: .04em; line-height: 1.2; }
 .result.win { color: var(--ok); } .result.loss { color: var(--bad); } .result.tie { color: var(--warn); }
 .result.none { color: var(--muted); }
+
+/* ---- scoring screen on a phone held upright: score bar, rink/feed, then each team's buttons in a compact grid ---- */
+@media (orientation: portrait) and (max-width: 760px) {
+  .ls:not(.vw) { gap: 6px; padding-left: 8px; padding-right: 8px; }
+  .ls:not(.vw) .ls-top { flex-wrap: wrap; gap: 4px 8px; padding: 6px 8px; border-radius: 20px; }
+  .ls:not(.vw) .ls-menu { position: static; transform: none; order: -2; min-width: 40px; min-height: 40px; font-size: 18px; }
+  .ls:not(.vw) .ls-util { order: -1; flex: 1 1 calc(100% - 56px); justify-content: flex-end; }
+  .ls:not(.vw) .ls-team { font-size: 14px; }
+  .ls:not(.vw) .ls-team small { font-size: 11px; }
+  .ls:not(.vw) .ls-score { font-size: 34px; }
+  .ls:not(.vw) .ls-top .clockbox { min-width: 92px; padding: 2px 8px; }
+  .ls:not(.vw) .ls-top .clock { font-size: 26px; }
+  .ls:not(.vw) .ls-main { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; }
+  .ls:not(.vw) .ls-mid { grid-column: 1 / -1; grid-row: 1; }
+  .ls:not(.vw) .ls-col { grid-row: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .ls:not(.vw) .ls-btn { min-height: 54px; border-radius: 16px; font-size: 14px; }
+  .ls:not(.vw) .ls-btn.ice { grid-column: 1 / -1; order: 5; flex-direction: row; gap: 8px; }
+  .ls:not(.vw) .ls-btn.ice small.ls-ice, .ls:not(.vw) .ls-btn.ice small.ls-shift { font-size: 13px; }
+  .ls:not(.vw) .ls-tools { padding: 4px; gap: 4px; }
+  .ls:not(.vw) .ls-tools .btn { min-width: 0; font-size: 13px; padding: 0 6px; }
+  .ls:not(.vw) .rink-bar { flex-wrap: wrap; }
+}
+
+/* shot / goal entry: players on the ice are bigger, result buttons save in one tap */
+.lf .chips.onice { padding-bottom: 8px; border-bottom: 1px dashed var(--line); }
+.lf .chips.onice .chip { min-width: 62px; min-height: 62px; font-size: 21px; }
+.lf-acts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; }
+.lf-act { min-height: 64px; font-size: 18px; font-weight: 800; }
+.lf-act.save { color: var(--accent); }
+.lf-act.miss, .lf-act.block { color: var(--warn); }
+.lf-act.block.on { background: color-mix(in srgb, var(--warn-fill) 30%, var(--glass-2)); color: var(--text); }
+.lf-act.goal { background: linear-gradient(180deg, color-mix(in srgb, var(--ok-fill) 80%, #fff), var(--ok-fill)); color: #03130b; border-color: color-mix(in srgb, var(--ok-fill) 60%, #fff); }
+@media (max-height: 460px) { .lf .chips.onice .chip { min-width: 54px; min-height: 50px; font-size: 19px; } .lf-act { min-height: 48px; } }
+@media (max-width: 520px) { .lf-acts { grid-auto-flow: row; grid-template-columns: 1fr 1fr; } .lf-act { min-height: 56px; font-size: 17px; } }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameEvent, Player, PenaltyCategory, Side, Strength } from '../../../shared/src/types.ts';
 import { fmtClock, fmtToi, activePenalties, strengthNow, penaltyReleasedBy, other as otherSide } from '../../../shared/src/derive.ts';
 import { defaultCategory, penaltyCategories, penaltyTypes, periodName } from '../../../shared/src/rules.ts';
-import { STRENGTH_INFO, rinkEnds } from '../../../shared/src/rink.ts';
+import { STRENGTH_INFO, defenderAt, rinkEnds } from '../../../shared/src/rink.ts';
 import { useGame } from '../ctx.ts';
 import { ClockDisplay, useClock } from '../components/Clock.tsx';
 import { Rink, RINK_H, RINK_W, type Marker } from '../components/Rink.tsx';
@@ -44,7 +44,8 @@ export function LandscapeScore(nav: Nav) {
   const c = useClock();
   const [flow, setFlow] = useState<Flow | null>(null);
   const [editing, setEditing] = useState<GameEvent | null>(null);
-  const [view, setView] = useState<'feed' | 'rink'>('feed');
+  // the centre panel defaults to the rink: tapping the ice is the quickest way to record a shot
+  const [view, setView] = useLocalSetting<'feed' | 'rink'>('lsCentre', 'rink');
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
   const [penId, setPenId] = useState<string | null>(null);
   const vars = useTeamVars(filter.team === 'all' ? undefined : filter.team);
@@ -149,7 +150,7 @@ export function LandscapeScore(nav: Nav) {
                   <LocPin e={e} />
                 </button>); })}
             </div>
-          ) : <MapView filter={filter} onFilter={setFilter} />}
+          ) : <MapView filter={filter} onFilter={setFilter} onTap={(x, y) => setFlow({ kind: 'shot', team: other(defenderAt(game, x)), x, y })} />}
           <div className="ls-tools">
             <UndoButton className="btn sm" onUndo={() => void actions.undoLast()} />
             <button className="btn sm" onClick={() => setView(view === 'feed' ? 'rink' : 'feed')}>{view === 'feed' ? <><RinkIcon /> Rink</> : '📋 Feed'}</button>
@@ -271,7 +272,7 @@ function MiniMap({ markers, zoom, onMove }: { markers: Marker[]; zoom: { x: numb
   );
 }
 
-function MapView({ filter, onFilter }: { filter: Filter; onFilter: (f: Filter) => void }) {
+function MapView({ filter, onFilter, onTap }: { filter: Filter; onFilter: (f: Filter) => void; onTap?: (x: number, y: number) => void }) {
   const base = useMarkers();
   const { game, d } = useGame();
   const c = useClock();
@@ -316,12 +317,12 @@ function MapView({ filter, onFilter }: { filter: Filter; onFilter: (f: Filter) =
       </div>
       <div className="rink-stage" ref={stage} style={coarse ? { touchAction: 'none' } : undefined}>
         <Rink vertical={false} markers={markers} maxVh={50} legend leftTeam={leftTeam} leftLabel={leftLabel} rightLabel={rightLabel}
-          tipFor={(id) => <MarkerTip id={id} />} onTipDetails={setInfo}
+          tipFor={(id) => <MarkerTip id={id} />} onTipDetails={setInfo} onTap={onTap}
           zoom={zoom} onLongPress={(x, y) => setZoom((z) => ({ x, y, level: z?.level ?? ZOOM_STEPS[1] }))}
           highlight={highlight} onHighlight={setHighlight} />
         {zoom && !coarse && <MiniMap markers={markers} zoom={zoom} onMove={(x, y) => setZoom({ ...zoom, x, y })} />}
       </div>
-      <div className="muted small">{coarse ? 'Pinch to zoom, drag with two fingers to pan' : zoom ? 'Press and hold to re-centre the zoom' : 'Press and hold the ice to zoom in'}</div>
+      <div className="muted small">{onTap ? 'Tap the ice to record a shot or goal from that spot · ' : ''}{coarse ? 'pinch to zoom' : zoom ? 'press and hold to re-centre' : 'press and hold to zoom'}</div>
       {info && <MarkerInfo id={info} onClose={() => setInfo(null)} />}
     </div>
   );
@@ -356,7 +357,6 @@ function ShotFlow({ init, onClose }: { init: Flow; onClose: () => void }) {
   const edit = init.edit;
   const ed = edit?.data;
   const { game, d, actions } = useGame();
-  const c = useClock();
   const [team, setTeam] = useState(init.team);
   const [result, setResult] = useState<'save' | 'miss' | 'block' | 'goal'>(init.result ?? 'save');
   const [loc, setLoc] = useState<{ x: number; y: number } | null>(() => {
@@ -369,79 +369,130 @@ function ShotFlow({ init, onClose }: { init: Flow; onClose: () => void }) {
   });
   const [active, setActive] = useState<Slot>('shooter');
   const [strength, setStrength] = useState<Strength | null>(ed?.strength ?? null);
+  const [strOpen, setStrOpen] = useState(false);
   const [goalieOpen, setGoalieOpen] = useState(false);
   const [atTime, setAtTime] = useState<ClockTime | null>(edit ? { period: edit.period, clock: edit.clock } : null);
   const [release, setRelease] = useState(true);
+  const saving = useRef(false);
   const vars = useTeamVars(team);
   const auto = strengthNow(d, team);
   const str = strength ?? auto;
   const { leftTeam, leftLabel, rightLabel } = rinkEnds(game);
-  const slots: Slot[] = result === 'goal' ? ['shooter', 'a1', 'a2'] : result === 'block' ? ['shooter', 'blocker'] : ['shooter'];
+  const isGoal = result === 'goal';
+  const slots: Slot[] = isGoal ? ['shooter', 'a1', 'a2'] : result === 'block' ? ['shooter', 'blocker'] : ['shooter'];
   const cur: Slot = slots.includes(active) ? active : 'shooter';
   const side = cur === 'blocker' ? other(team) : team;
-  const roster = sortPlayers(game[side].players.filter((p) => !p.scratched)).sort((a, b) => Number(d.onIce[side].has(b.id)) - Number(d.onIce[side].has(a.id)));
-  const label: Record<Slot, string> = { shooter: result === 'goal' ? 'Scorer' : 'Shooter', a1: 'Assist', a2: 'Assist', blocker: 'Blocker' };
+  // players on the ice come first, as bigger buttons; goalies go last since they rarely shoot or block
+  const dressed = sortPlayers(game[side].players.filter((p) => !p.scratched));
+  const onIce = dressed.filter((p) => p.pos !== 'G' && d.onIce[side].has(p.id));
+  const rest = [...dressed.filter((p) => p.pos !== 'G' && !d.onIce[side].has(p.id)), ...dressed.filter((p) => p.pos === 'G')];
+  const label: Record<Slot, string> = { shooter: isGoal ? 'Scorer' : 'Shooter', a1: 'Assist', a2: 'Assist', blocker: 'Blocked by' };
   const num = (id?: string) => (id ? pLabel(game, id, true) : '?');
+  const opp = other(team);
+  const rel = !edit && isGoal && str === 'PP' ? penaltyReleasedBy(d, team, game.rules.minorMinutes) : undefined;
+
+  const save = async (r = result, w = who) => {
+    if (saving.current) return;
+    saving.current = true;
+    const at = loc ?? {};
+    const when = atTime ?? undefined;
+    if (edit) {
+      // null (not undefined) so cleared values survive JSON sync
+      const loc2 = { x: loc?.x ?? null, y: loc?.y ?? null };
+      const patch = r === 'goal'
+        ? { team, scorer: w.shooter ?? null, assists: [w.a1, w.a2].filter(Boolean), strength: str, ...loc2 }
+        : { team, player: w.shooter ?? null, result: r, blocker: r === 'block' ? w.blocker ?? null : null, strength: str, ...loc2 };
+      await actions.edit(edit.id, patch, when?.period, when?.clock);
+    } else if (r === 'goal') await actions.goal({ team, scorer: w.shooter, assists: [w.a1, w.a2].filter(Boolean) as string[], strength: str, ...(rel && !release ? { keepPenalty: true } : {}), ...at }, when);
+    else await actions.shot({ team, player: w.shooter, result: r, blocker: r === 'block' ? w.blocker : undefined, strength: str, ...at }, when);
+    onClose();
+  };
 
   const pick = (id?: string) => {
     const next = { ...who };
     for (const k of Object.keys(next) as Slot[]) if (next[k] === id && k !== cur) delete next[k]; // a player holds one slot
     if (id === undefined || next[cur] === id) delete next[cur]; else next[cur] = id;
     setWho(next);
-    if (id !== undefined && next[cur]) setActive(slots[slots.indexOf(cur) + 1] ?? cur); // advance to the next slot
+    if (id === undefined || !next[cur]) return;
+    // new entries save themselves once the last slot is filled: the second assist, or who blocked it
+    if (!edit && ((isGoal && cur === 'a2') || (result === 'block' && cur === 'blocker'))) { void save(result, next); return; }
+    setActive(slots[slots.indexOf(cur) + 1] ?? cur);
   };
   const changeTeam = (s: Side) => { if (s !== team) { setTeam(s); setWho({}); setActive('shooter'); setStrength(null); } };
-  const changeResult = (r: typeof result) => { setResult(r); if (r !== 'goal') setWho((w) => ({ ...w, a1: undefined, a2: undefined })); if (r !== 'block') setWho((w) => ({ ...w, blocker: undefined })); };
-
-  const done = async () => {
-    const at = loc ?? {};
-    const when = atTime ?? undefined;
-    if (edit) {
-      // null (not undefined) so cleared values survive JSON sync
-      const loc2 = { x: loc?.x ?? null, y: loc?.y ?? null };
-      const patch = result === 'goal'
-        ? { team, scorer: who.shooter ?? null, assists: [who.a1, who.a2].filter(Boolean), strength: str, ...loc2 }
-        : { team, player: who.shooter ?? null, result, blocker: result === 'block' ? who.blocker ?? null : null, strength: str, ...loc2 };
-      await actions.edit(edit.id, patch, when?.period, when?.clock);
-    } else if (result === 'goal') await actions.goal({ team, scorer: who.shooter, assists: [who.a1, who.a2].filter(Boolean) as string[], strength: str, ...(rel && !release ? { keepPenalty: true } : {}), ...at }, when);
-    else await actions.shot({ team, player: who.shooter, result, blocker: result === 'block' ? who.blocker : undefined, strength: str, ...at }, when);
-    onClose();
+  const changeResult = (r: typeof result) => {
+    setResult(r);
+    setWho((w) => ({ ...w, ...(r !== 'goal' ? { a1: undefined, a2: undefined } : {}), ...(r !== 'block' ? { blocker: undefined } : {}) }));
+    setActive(r === 'block' && who.shooter ? 'blocker' : r === 'goal' && who.shooter ? 'a1' : 'shooter');
+  };
+  /** new shot: On net / Missed save straight away; Blocked asks who blocked it (optional); GOAL switches to scorer + assists */
+  const tapResult = (r: typeof result) => {
+    if (!edit && (r === 'save' || r === 'miss')) { void save(r); return; }
+    changeResult(r);
   };
   const remove = async () => { await actions.voidEvent(edit!.id); onClose(); };
-  const opp = other(team);
-  const rel = !edit && result === 'goal' && str === 'PP' ? penaltyReleasedBy(d, team, game.rules.minorMinutes) : undefined;
+  const strName = (s: Strength) => (s === 'EV' ? 'Even' : s === 'PP' ? 'Power play' : s === 'SH' ? 'Short-handed' : s === 'EN' ? 'Empty net' : 'Pen. shot');
+  const chip = (p: Player) => <PlayerChip key={p.id} p={p} ice={d.onIce[side].has(p.id)} on={who[cur] === p.id} onTap={() => pick(p.id)} />;
+  const hint = edit ? 'Change anything, then Save'
+    : isGoal ? (cur === 'a2' ? 'Second assist saves the goal — or tap Save goal' : `Tap the ${label[cur].toLowerCase()}${cur === 'shooter' ? '' : ' (or Save goal for none)'}`)
+    : result === 'block' ? 'Tap who blocked it to save — or Save block if unknown'
+    : 'Tap the shooter (optional), then the result to save';
 
   return (
-    <div className="lf team-tint" style={vars} role="dialog" aria-modal="true" aria-label="Shot details">
-      <FlowHead team={team} setTeam={changeTeam} onClose={onClose} onDone={() => void done()} canDone label="Done" onDelete={edit ? () => void remove() : undefined} />
+    <div className="lf team-tint" style={vars} role="dialog" aria-modal="true" aria-label={isGoal ? 'Goal' : 'Shot'}>
+      <FlowHead team={team} setTeam={changeTeam} onClose={onClose} onDone={() => void save()} canDone label={edit ? 'Save' : isGoal ? 'Save goal' : 'Save'} onDelete={edit ? () => void remove() : undefined} />
       <div className="lf-body">
         <div className="lf-rink">
           <Rink vertical={false} maxVh={62} pending={loc} perspective={team} leftTeam={leftTeam} leftLabel={leftLabel} rightLabel={rightLabel} onTap={(x, y) => setLoc({ x, y })} />
-          <div className="muted small">{loc ? <>Location set · <button className="btn sm ghost" onClick={() => setLoc(null)}>clear</button></> : '① Tap the ice where it happened (optional), then ② result and ③ players on the right'}</div>
+          <div className="muted small">{loc ? <>Location set · tap again to move · <button className="btn sm ghost" onClick={() => setLoc(null)}>clear</button></> : 'Tap the ice where it was taken from (optional)'}</div>
         </div>
         <div className="lf-who">
-          <div className="seg lf-res">
-            {([['save', 'On net'], ['miss', 'Missed'], ['block', 'Blocked'], ['goal', 'GOAL']] as const).filter(([k]) => !edit || (k === 'goal') === (result === 'goal')).map(([k, l]) => <button key={k} className={`${k} ${result === k ? 'on' : ''}`} onClick={() => changeResult(k)}>{l}</button>)}
-          </div>
-          <div className="lf-slots">
-            {slots.map((s) => <button key={s} className={`lf-slot ${cur === s ? 'on' : ''}`} onClick={() => setActive(s)}><small>{label[s]}</small><b>{num(who[s])}</b></button>)}
-          </div>
+          {(isGoal || result === 'block' || edit) && (
+            <div className="lf-slots">
+              {slots.map((s) => <button key={s} className={`lf-slot ${cur === s ? 'on' : ''}`} onClick={() => setActive(s)}><small>{label[s]}</small><b>{num(who[s])}</b></button>)}
+            </div>
+          )}
+          <div className="muted small" aria-live="polite">{!isGoal && result !== 'block' && who.shooter ? <>Shooter <b>{num(who.shooter)}</b> · </> : ''}{hint}</div>
+          {onIce.length > 0 && <div className="chips onice" aria-label="On the ice">{onIce.map(chip)}</div>}
           <div className="chips">
             <button className={`chip ${who[cur] === undefined ? 'on' : ''}`} onClick={() => pick(undefined)}><span>?</span><small>unknown</small></button>
-            {roster.map((p) => <PlayerChip key={p.id} p={p} ice={d.onIce[side].has(p.id)} on={who[cur] === p.id} onTap={() => pick(p.id)} />)}
+            {rest.map((p) => chip(p))}
           </div>
           {rel && (
             <label className="lf-opt"><input type="checkbox" checked={release} onChange={(e) => setRelease(e.target.checked)} />
               End {sideName(game, rel.d.team)}{rel.d.player ? ' ' + pLabel(game, rel.d.player, true) : ''} {rel.d.label} penalty (power-play goal)</label>
           )}
-          <div className="seg">
-            {STRENGTHS.map((s) => <button key={s} className={str === s ? 'on' : ''} title={STRENGTH_INFO[s]} onClick={() => setStrength(s)}>{s === 'EV' ? 'Even' : s === 'PP' ? 'Power play' : s === 'SH' ? 'Short-handed' : s === 'EN' ? 'Empty net' : 'Pen. shot'}{s === auto && strength === null && auto !== 'EV' ? ' •' : ''}</button>)}
-          </div>
           <div className="lf-meta">
-            <div className="lf-def">Defending goalie: <b>{goalieLabel(game, d.goalie[opp])}</b> <button className="btn sm ghost" onClick={() => setGoalieOpen(true)}>change</button></div>
+            <div className="lf-def">{strName(str)}{strength === null ? ' (auto)' : ''} <button className="btn sm ghost" onClick={() => setStrOpen(!strOpen)}>{strOpen ? 'hide' : 'change'}</button></div>
+            <div className="lf-def">Goalie: <b>{goalieLabel(game, d.goalie[opp])}</b> <button className="btn sm ghost" onClick={() => setGoalieOpen(true)}>change</button></div>
             <WhenField value={atTime} onChange={setAtTime} />
           </div>
+          {strOpen && (
+            <div className="seg">
+              {STRENGTHS.map((s) => <button key={s} className={str === s ? 'on' : ''} title={STRENGTH_INFO[s]} onClick={() => { setStrength(s); setStrOpen(false); }}>{strName(s)}</button>)}
+            </div>
+          )}
         </div>
+      </div>
+      <div className="lf-foot">
+        {edit ? (
+          <div className="seg lf-res">
+            {([['save', 'On net'], ['miss', 'Missed'], ['block', 'Blocked'], ['goal', 'GOAL']] as const).filter(([k]) => (k === 'goal') === isGoal).map(([k, l]) => <button key={k} className={`${k} ${result === k ? 'on' : ''}`} onClick={() => changeResult(k)}>{l}</button>)}
+          </div>
+        ) : isGoal ? (
+          <div className="lf-acts">
+            <button className="btn lf-act" onClick={() => changeResult('save')}>← Not a goal</button>
+            <button className="btn lf-act goal" onClick={() => void save('goal')}>🚨 Save goal{who.shooter ? ` · ${num(who.shooter)}` : ''}{who.a1 ? ` (${num(who.a1)})` : ''}</button>
+          </div>
+        ) : (
+          <div className="lf-acts">
+            <button className="btn lf-act save" onClick={() => tapResult('save')}>On net</button>
+            <button className="btn lf-act miss" onClick={() => tapResult('miss')}>Missed</button>
+            {result === 'block'
+              ? <button className="btn lf-act block on" onClick={() => void save('block')}>Save block</button>
+              : <button className="btn lf-act block" onClick={() => tapResult('block')}>Blocked…</button>}
+            <button className="btn lf-act goal" onClick={() => tapResult('goal')}>GOAL…</button>
+          </div>
+        )}
       </div>
       {goalieOpen && <GoalieSheet side={opp} onClose={() => setGoalieOpen(false)} />}
     </div>
