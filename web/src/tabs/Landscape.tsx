@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameEvent, Player, PenaltyCategory, Side, Strength } from '../../../shared/src/types.ts';
 import { fmtClock, fmtToi, activePenalties, strengthNow, penaltyReleasedBy, other as otherSide } from '../../../shared/src/derive.ts';
 import { defaultCategory, penaltyCategories, penaltyTypes, periodName } from '../../../shared/src/rules.ts';
-import { STRENGTH_INFO, defenderAt, rinkEnds } from '../../../shared/src/rink.ts';
+import { STRENGTH_INFO, defenderAt, dotById, rinkEnds } from '../../../shared/src/rink.ts';
 import { useGame } from '../ctx.ts';
 import { ClockDisplay, useClock } from '../components/Clock.tsx';
 import { Rink, RINK_H, RINK_W, type Marker } from '../components/Rink.tsx';
@@ -24,6 +24,7 @@ import { PenaltySheet } from '../components/PenaltySheet.tsx';
 import { WhenField } from '../components/WhenField.tsx';
 import type { ClockTime } from '../actions.ts';
 import { useMarkers } from './Score.tsx';
+import { useUnits } from '../units.ts';
 
 const other = (s: Side): Side => (s === 'home' ? 'away' : 'home');
 const STRENGTHS: Strength[] = ['EV', 'PP', 'SH', 'EN', 'PS'];
@@ -48,6 +49,9 @@ export function LandscapeScore(nav: Nav) {
   const [view, setView] = useLocalSetting<'feed' | 'rink'>('lsCentre', 'rink');
   const [filter, setFilter] = useState<Filter>(NO_FILTER);
   const [penId, setPenId] = useState<string | null>(null);
+  /** faceoff dot picked on the centre rink while play is stopped */
+  const [foDot, setFoDot] = useState<string | undefined>();
+  const stopped = !c.running && c.remaining > 0;
   const vars = useTeamVars(filter.team === 'all' ? undefined : filter.team);
 
   const open = (i: ActionInit) => i.kind === 'faceoff'
@@ -108,6 +112,7 @@ export function LandscapeScore(nav: Nav) {
       <button className="ls-btn goal" onClick={() => setFlow({ kind: 'shot', team: s, result: 'goal' })}>GOAL</button>
       <button className="ls-btn pen" onClick={() => setFlow({ kind: 'penalty', team: s })}>PENALTY</button>
       <button className="ls-btn ice" onClick={() => setFlow({ kind: 'ice', team: s })}>ON ICE<small className="ls-ice">{onIceNums(s).length ? onIceNums(s) : 'none set'}</small>{shiftTime(s) !== null && <small className="ls-shift">⏱ {fmtToi(shiftTime(s)!)}</small>}</button>
+      <LineQuick team={s} />
       {s === 'home'
         ? <button className="ls-btn foff" onClick={() => setFlow({ kind: 'faceoff', team: 'home' })}>FACEOFF</button>
         : <button className={`ls-btn clk ${c.running ? 'stop' : 'go'}`} onClick={() => void actions.toggleClock()}>{c.running ? 'STOP CLOCK' : 'START CLOCK'}</button>}
@@ -150,7 +155,10 @@ export function LandscapeScore(nav: Nav) {
                   <LocPin e={e} />
                 </button>); })}
             </div>
-          ) : <MapView filter={filter} onFilter={setFilter} onTap={(x, y) => setFlow({ kind: 'shot', team: other(defenderAt(game, x)), x, y })} />}
+          ) : <MapView filter={filter} onFilter={setFilter} onTap={(x, y) => setFlow({ kind: 'shot', team: other(defenderAt(game, x)), x, y })}
+            dots={stopped ? { selected: foDot, onPick: (id) => setFoDot(foDot === id ? undefined : id) } : undefined} />}
+          {stopped && <WhistleBar dot={foDot} setDot={setFoDot} rinkShown={view === 'rink'}
+            onMore={(x, y) => setFlow({ kind: 'faceoff', team: 'home', x, y })} />}
           <div className="ls-tools">
             <UndoButton className="btn sm" onUndo={() => void actions.undoLast()} />
             <button className="btn sm" onClick={() => setView(view === 'feed' ? 'rink' : 'feed')}>{view === 'feed' ? <><RinkIcon /> Rink</> : '📋 Feed'}</button>
@@ -164,6 +172,59 @@ export function LandscapeScore(nav: Nav) {
       {flow && (flow.kind === 'faceoff' ? <FaceoffFlow key="f" init={{ team: flow.team, player: flow.player, x: flow.x, y: flow.y }} onClose={() => setFlow(null)} /> : flow.kind === 'ice' ? <IceFlow key="i" init={flow} onClose={() => setFlow(null)} /> : flow.kind === 'shot' ? <ShotFlow key="s" init={flow} onClose={() => setFlow(null)} /> : <PenaltyFlow key="p" init={flow} onClose={() => setFlow(null)} />)}
       {editing && <EditSheet e={editing} onClose={() => setEditing(null)} />}
       {penId && <PenaltySheet id={penId} onClose={() => setPenId(null)} onEdit={() => { const e = d.events.find((x) => x.id === penId); setPenId(null); if (e) editEvent(e); }} />}
+    </div>
+  );
+}
+
+/** One tap puts the next saved line out: forward line and D pair, or the PP / PK unit when a penalty is on. */
+function LineQuick({ team }: { team: Side }) {
+  const u = useUnits(team);
+  // a team with no saved PP / PK unit keeps changing forwards and D
+  const kinds: LineKind[] = u.hint && u.nextUnit(u.hint) !== null ? [u.hint] : ['F', 'D'];
+  const btns = kinds.flatMap((k) => { const i = u.nextUnit(k); return i === null ? [] : [{ k, i }]; });
+  if (!btns.length) return null;
+  return (
+    <div className="ls-lines" role="group" aria-label="Next line">
+      {btns.map(({ k, i }) => (
+        <button key={k} className={`ls-line ${u.hint === k ? 'hint' : ''}`} aria-label={`Put ${k}${i + 1} on`} onClick={() => void u.applyUnit(k, i)}>
+          <b>{k}{i + 1} ▸</b><small>{u.target(k, i).map(u.num).join('·')}</small>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Shown while play is stopped: where the next faceoff is, who's taking it (the centres on the ice),
+ * and one tap for the winner, which also restarts the clock.
+ */
+function WhistleBar({ dot, setDot, rinkShown, onMore }: { dot?: string; setDot: (id?: string) => void; rinkShown: boolean; onMore: (x?: number, y?: number) => void }) {
+  const { game, d, actions } = useGame();
+  // after a goal the next draw is at centre ice
+  const last = [...d.events].filter((e) => e.type === 'goal' || e.type === 'faceoff').sort((a, b) => b.wall - a.wall)[0];
+  const c = useClock();
+  const dt = dotById(dot ?? (last?.type === 'goal' || c.remaining >= c.len ? 'C' : undefined));
+  const taker = (s: Side) => {
+    const on = sortPlayers(game[s].players.filter((p) => p.pos !== 'G' && d.onIce[s].has(p.id)));
+    return (on.find((p) => p.pos === 'C') ?? (on.filter((p) => isForward(p.pos)).length === 1 ? on.find((p) => isForward(p.pos)) : undefined))?.id;
+  };
+  const win = async (w: Side) => {
+    await actions.faceoff({ team: w, player: taker(w), loser: taker(other(w)), dot: dt?.id, x: dt?.x, y: dt?.y }, { startClock: true });
+    setDot(undefined);
+  };
+  const who = (s: Side) => { const id = taker(s); return id ? pLabel(game, id, true) : '?'; };
+  return (
+    <div className="ls-whistle" role="group" aria-label="Next faceoff">
+      <div className="ls-whistle-info">
+        <span>⚪ <b>{dt ? dt.label : rinkShown ? 'Tap a dot' : 'Dot not set'}</b></span>
+        <span className="muted">{who('home')} vs {who('away')}</span>
+        <button className="btn sm ghost" onClick={() => onMore(dt?.x, dt?.y)}>Change takers…</button>
+      </div>
+      <div className="ls-whistle-win">
+        {(['home', 'away'] as Side[]).map((s) => (
+          <button key={s} className={`btn primary fo-win ${s}`} onClick={() => void win(s)}>{sideName(game, s)} won ▶</button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -272,7 +333,7 @@ function MiniMap({ markers, zoom, onMove }: { markers: Marker[]; zoom: { x: numb
   );
 }
 
-function MapView({ filter, onFilter, onTap }: { filter: Filter; onFilter: (f: Filter) => void; onTap?: (x: number, y: number) => void }) {
+function MapView({ filter, onFilter, onTap, dots }: { filter: Filter; onFilter: (f: Filter) => void; onTap?: (x: number, y: number) => void; dots?: { selected?: string; onPick: (id: string) => void } }) {
   const base = useMarkers();
   const { game, d } = useGame();
   const c = useClock();
@@ -317,7 +378,7 @@ function MapView({ filter, onFilter, onTap }: { filter: Filter; onFilter: (f: Fi
       </div>
       <div className="rink-stage" ref={stage} style={coarse ? { touchAction: 'none' } : undefined}>
         <Rink vertical={false} markers={markers} maxVh={50} legend leftTeam={leftTeam} leftLabel={leftLabel} rightLabel={rightLabel}
-          tipFor={(id) => <MarkerTip id={id} />} onTipDetails={setInfo} onTap={onTap}
+          tipFor={(id) => <MarkerTip id={id} />} onTipDetails={setInfo} onTap={onTap} dots={dots}
           zoom={zoom} onLongPress={(x, y) => setZoom((z) => ({ x, y, level: z?.level ?? ZOOM_STEPS[1] }))}
           highlight={highlight} onHighlight={setHighlight} />
         {zoom && !coarse && <MiniMap markers={markers} zoom={zoom} onMove={(x, y) => setZoom({ ...zoom, x, y })} />}
@@ -616,26 +677,7 @@ function IceFlow({ init, onClose }: { init: Flow; onClose: () => void }) {
   const ds = fillSlots(Array(dN).fill('D'), onSk.filter((p) => p.pos === 'D'));
   const slotCols = [...fLabels.map((label, i) => ({ label, p: fs.out[i] })), ...ds.out.map((p) => ({ label: 'D', p }))];
   const overflow = [...fs.rest, ...ds.rest];
-  const lines = lineSetFor(game.lines, team, roster);
-  const t = d.nowElapsed;
-  const active = (s: Side) => d.penalties.filter((p) => p.d.team === s && p.start <= t && t < p.end).length;
-  const menDown = active(team) - active(otherSide(team));
-  const strength = strengthNow(d, team);
-  const hint: LineKind | null = strength === 'PP' ? 'PP' : strength === 'SH' ? 'PK' : null;
-  const num = (id: string) => roster.find((p) => p.id === id)?.number ?? '?';
-
-  const applyUnit = async (kind: LineKind, i: number) => {
-    const ids = lines[kind][i].filter(Boolean);
-    if (!ids.length) return;
-    const target = kind === 'PK' || kind === 'PP' ? ids.slice(0, unitSize(kind, max, menDown)) : ids;
-    const scope = kind === 'F' ? (id: string) => isForward(posOf(id)) : kind === 'D' ? (id: string) => posOf(id) === 'D' : (id: string) => isSkater(posOf(id));
-    const { off, on } = planSwap(d.onIce[team], target, scope);
-    if (!off.length && !on.length) { toast('Already on the ice'); return; }
-    const after = onSk.length - off.filter((id) => posOf(id) !== 'G').length + on.length;
-    if (after > max + 1) { toast(`That would put ${after} skaters on the ice`); return; }
-    await actions.lineChange(team, off, on, `${kind}${i + 1} on`);
-  };
-  const unitOn = (kind: LineKind, i: number) => { const ids = lines[kind][i].filter(Boolean); return ids.length > 0 && ids.every((id) => d.onIce[team].has(id)); };
+  const { lines, menDown, strength, hint, num, applyUnit, unitOn } = useUnits(team);
 
   const tapBench = async (id: string) => {
     if (onSk.length < max) { await actions.shift(team, id, 'on'); return; }

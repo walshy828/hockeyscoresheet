@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { GameEvent, Side } from '../../../shared/src/types.ts';
+import type { GameEvent, Player, Side } from '../../../shared/src/types.ts';
 import { dotById, nearestDot, rinkEnds } from '../../../shared/src/rink.ts';
 import { useGame } from '../ctx.ts';
 import { useMyTeamId } from '../teamsearch.ts';
@@ -32,7 +32,9 @@ export function FaceoffFlow({ init, edit, onClose }: { init?: { team: Side; play
     return () => clearTimeout(t);
   }, [confirmDel]);
   const dot = dotById(fo.dot);
-  const roster = (s: Side) => sortPlayers(game[s].players.filter((p) => !p.scratched)).sort((a, b) => Number(d.onIce[s].has(b.id)) - Number(d.onIce[s].has(a.id)));
+  // goalies never take draws; centres on the ice first, then the rest of the skaters on the ice, then the bench
+  const rank = (s: Side, p: Player) => (d.onIce[s].has(p.id) ? 0 : 2) + (p.pos === 'C' ? 0 : 1);
+  const roster = (s: Side) => sortPlayers(game[s].players.filter((p) => !p.scratched && p.pos !== 'G')).sort((a, b) => rank(s, a) - rank(s, b));
   const pickP = (s: Side, id?: string) => setFo((f) => ({ ...f, [s]: id === undefined || f[s] === id ? undefined : id }));
   const num = (s: Side) => (fo[s] ? pLabel(game, fo[s]!, true) : 'unknown');
   const was = edit?.data.team as Side | undefined;
@@ -41,7 +43,7 @@ export function FaceoffFlow({ init, edit, onClose }: { init?: { team: Side; play
       // null (not undefined) so the override survives JSON sync
       await actions.edit(edit.id, { team: w, player: fo[w] ?? null, loser: fo[other(w)] ?? null, dot: dot?.id ?? null, x: dot?.x ?? null, y: dot?.y ?? null });
     } else {
-      await actions.faceoff({ team: w, player: fo[w], loser: fo[other(w)], dot: dot?.id, x: dot?.x, y: dot?.y });
+      await actions.faceoff({ team: w, player: fo[w], loser: fo[other(w)], dot: dot?.id, x: dot?.x, y: dot?.y }, { startClock: true });
     }
     onClose();
   };

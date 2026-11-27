@@ -19,7 +19,8 @@ export interface Actions {
   /** `at` overrides the game-clock time the event is stamped with (default: the clock right now) */
   goal: (x: Omit<GoalData, 'strength'> & { strength?: GoalData['strength'] }, at?: ClockTime) => Promise<void>;
   shot: (x: ShotData, at?: ClockTime) => Promise<void>;
-  faceoff: (x: FaceoffData) => Promise<void>;
+  /** `startClock`: the puck was dropped, so start a stopped clock as well */
+  faceoff: (x: FaceoffData, opts?: { startClock?: boolean }) => Promise<void>;
   penalty: (x: PenaltyData, at?: ClockTime) => Promise<void>;
   /** take a penalty off the board early */
   endPenalty: (id: string) => Promise<void>;
@@ -89,16 +90,21 @@ export function useActions(game: Game, events: GameEvent[], d: Derived): Actions
         const strength = x.strength ?? strengthNow(dRef.current, x.team);
         lastTeam.current = x.team;
         const e = await emit('goal', { ...x, strength, assists: x.assists.filter(Boolean) }, at);
-        withUndo(`GOAL ${nm(x.team)} ${x.scorer ? pLabel(gRef.current, x.scorer, true) : ''} (${strength})`, e);
+        // a goal is a whistle: stop a running clock (not for goals entered with an earlier time)
+        const c = clockNow();
+        const stop = !at && c.running;
+        if (stop) await clockEvt(c.remaining, c.period, false);
+        withUndo(`GOAL ${nm(x.team)} ${x.scorer ? pLabel(gRef.current, x.scorer, true) : ''} (${strength})${stop ? ' · clock stopped' : ''}`, e);
       },
       shot: async (x, at) => {
         lastTeam.current = x.team;
         const e = await emit('shot', x, at);
         withUndo(`${x.result === 'save' ? 'Shot' : x.result === 'miss' ? 'Miss' : 'Block'} ${nm(x.team)} ${x.player ? pLabel(gRef.current, x.player, true) : ''}`, e);
       },
-      faceoff: async (x) => {
+      faceoff: async (x, opts) => {
         lastTeam.current = x.team;
         const e = await emit('faceoff', x);
+        if (opts?.startClock && !clockNow().running) await a.toggleClock();
         withUndo(`Faceoff won ${nm(x.team)}`, e);
       },
       penalty: async (x, at) => {
