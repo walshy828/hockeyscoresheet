@@ -15,10 +15,11 @@ import { ShotsSection } from './ShotsSection.tsx';
 import { FaceoffSection } from './FaceoffSection.tsx';
 import { IceSection } from './IceSection.tsx';
 import { InsightsSection } from './InsightsSection.tsx';
+import { LinesSection } from './LinesSection.tsx';
 
-type Section = 'game' | 'shots' | 'faceoffs' | 'ice' | 'insights' | 'log';
+type Section = 'game' | 'shots' | 'faceoffs' | 'ice' | 'lines' | 'insights' | 'log';
 const SECTIONS: [Section, string, string][] = [
-  ['game', '📊', 'Game'], ['shots', '🎯', 'Shots'], ['faceoffs', '⚪', 'Faceoffs'], ['ice', '⏱', 'Ice time'], ['insights', '💡', 'Insights'], ['log', '🧾', 'Log'],
+  ['game', '📊', 'Game'], ['shots', '🎯', 'Shots'], ['faceoffs', '⚪', 'Faceoffs'], ['ice', '⏱', 'Ice time'], ['lines', '🧩', 'Lines'], ['insights', '💡', 'Insights'], ['log', '🧾', 'Log'],
 ];
 
 interface Props {
@@ -92,6 +93,7 @@ export function ViewMode({ live, toggleMode, onGames, onEdit, onReopen }: Props)
           {section === 'shots' && <ShotsSection />}
           {section === 'faceoffs' && <FaceoffSection />}
           {section === 'ice' && <IceSection />}
+          {section === 'lines' && <LinesSection />}
           {section === 'insights' && <InsightsSection />}
           {section === 'log' && <div className="vw-log"><LogTab /></div>}
         </div>

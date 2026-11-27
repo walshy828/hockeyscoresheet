@@ -21,7 +21,7 @@ export function InsightList({ items, empty }: { items: Insight[]; empty: string 
   );
 }
 
-const AREAS: Area[] = ['Scoring', 'Shots', 'Faceoffs', 'Special teams', 'Discipline', 'Goaltending', 'Ice time'];
+const AREAS: Area[] = ['Lines', 'Scoring', 'Shots', 'Faceoffs', 'Special teams', 'Discipline', 'Goaltending', 'Ice time'];
 const byArea = (a: Insight, b: Insight) => AREAS.indexOf(a.area) - AREAS.indexOf(b.area);
 
 /** The coach's board: what is working, what isn't, and what to go after — with a review of each period. */

@@ -608,3 +608,4 @@ table.mx { border-collapse: separate; border-spacing: 3px; font-size: 13px; font
 /* penalty result text */
 .penres { font-weight: 700; }
 .penres.good { color: var(--ok); } .penres.bad { color: var(--bad); } .penres.live { color: var(--warn); }
+.ls-inter .btn { min-height: 52px; font-size: 16px; }

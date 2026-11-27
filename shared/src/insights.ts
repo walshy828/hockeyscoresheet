@@ -2,6 +2,7 @@ import type { Game, Side } from './types.ts';
 import { other, type Derived, type FaceoffRec, type Shift } from './derive.ts';
 import { periodName } from './rules.ts';
 import { FACEOFF_DOTS, nearestDot, rinkEnds, type FaceoffDot } from './rink.ts';
+import { matchups, unitStats, type Unit } from './linestats.ts';
 
 /* ------------------------------------------------------------------ helpers */
 
@@ -260,7 +261,7 @@ export function longestShifts(d: Derived): Map<string, number> {
 /* ------------------------------------------------------------------ insights */
 
 export type Tone = 'good' | 'bad' | 'watch' | 'exploit';
-export type Area = 'Faceoffs' | 'Shots' | 'Special teams' | 'Discipline' | 'Goaltending' | 'Scoring' | 'Ice time';
+export type Area = 'Lines' | 'Faceoffs' | 'Shots' | 'Special teams' | 'Discipline' | 'Goaltending' | 'Scoring' | 'Ice time';
 export interface Insight { id: string; tone: Tone; area: Area; title: string; detail: string }
 
 export interface PeriodReview {
@@ -400,7 +401,51 @@ export function buildInsights(d: Derived, game: Game, focus: Side): Insight[] {
   }
   const t = iceTime(d).team[focus], tot = t.ev + t.pp + t.pk;
   if (tot > 0 && t.pk / tot >= 0.2) add('watch', 'Ice time', `${Math.round((t.pk / tot) * 100)}% of the game spent short-handed`, 'That much penalty killing wears out the PK unit.');
+
+  lineInsights(d, game, focus, add);
   return out;
+}
+
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+/** "F2 (14-12-19)" for a saved line, the numbers alone otherwise */
+export function unitName(game: Game, side: Side, u: Unit) {
+  const nums = u.ids.map((id) => game[side].players.find((p) => p.id === id)?.number ?? '?').join('-');
+  return u.key.includes(':') ? nums : `${u.label} (${nums})`;
+}
+const signed = (n: number) => (n > 0 ? `+${n}` : String(n));
+
+/** Lines, defence pairs, special-teams units and forward matchups. Needs enough ice time to say anything. */
+function lineInsights(d: Derived, game: Game, focus: Side, add: (tone: Tone, area: Area, title: string, detail: string) => void) {
+  const opp = other(focus);
+  const theirName = game[opp].name || (opp === 'home' ? 'Home' : 'Away');
+  const units = unitStats(d, game, focus);
+  const ev = units.filter((u) => (u.kind === 'F' || u.kind === 'D') && u.toi >= 180 && u.sf + u.sa >= 4);
+  const score = (u: { gf: number; ga: number; sf: number; sa: number }) => 3 * (u.gf - u.ga) + (u.sf - u.sa);
+  const sorted = [...ev].sort((a, b) => score(b) - score(a));
+  const best = sorted[0], worst = sorted[sorted.length - 1];
+  const line = (u: typeof ev[number]) => `${signed(u.gf - u.ga)} in goals, shots ${u.sf}–${u.sa} in ${mmss(u.toi)}`;
+  if (best && score(best) >= 4) add('good', 'Lines', `${unitName(game, focus, best)} is driving play`, `${line(best)}. Give them more ice time or the tougher matchups.`);
+  if (worst && worst !== best && score(worst) <= -4) add('bad', 'Lines', `${unitName(game, focus, worst)} is getting hemmed in`, `${line(worst)}. Shorten their shifts, change the matchup, or shuffle the line.`);
+
+  for (const u of units.filter((x) => x.kind === 'PP' && x.toi >= 60)) {
+    if (u.gf) add('good', 'Special teams', `${unitName(game, focus, u)} has scored on the power play`, `${u.gf} goal${u.gf > 1 ? 's' : ''} on ${u.sf} shots in ${mmss(u.toi)}.`);
+    else if (u.toi >= 90 && u.sf <= 1) add('bad', 'Special teams', `${unitName(game, focus, u)} isn't getting shots`, `${u.sf} shot${u.sf === 1 ? '' : 's'} on goal in ${mmss(u.toi)} of power play. Simplify: shoot for rebounds.`);
+  }
+  for (const u of units.filter((x) => x.kind === 'PK' && x.ga >= 1)) {
+    add('watch', 'Special teams', `${unitName(game, focus, u)} has given up ${u.ga} on the kill`, `Shots against ${u.sa} in ${mmss(u.toi)}. Check the box shape and who is on it.`);
+  }
+
+  const ms = matchups(d, game, focus).filter((m) => m.toi >= 90 && m.cf + m.ca >= 3);
+  const mScore = (m: typeof ms[number]) => 3 * (m.gf - m.ga) + (m.sf - m.sa);
+  const mBest = [...ms].sort((a, b) => mScore(b) - mScore(a))[0];
+  const mWorst = [...ms].sort((a, b) => mScore(a) - mScore(b))[0];
+  const vs = (m: typeof ms[number]) => `${unitName(game, focus, m.mine)} vs ${theirName} ${unitName(game, opp, m.theirs)}`;
+  const mLine = (m: typeof ms[number]) => `Shots ${m.sf}–${m.sa}${m.gf + m.ga ? `, goals ${m.gf}–${m.ga}` : ''} in ${mmss(m.toi)} head-to-head.`;
+  if (mBest && mScore(mBest) >= 3) add('exploit', 'Lines', `Matchup edge: ${vs(mBest)}`, `${mLine(mBest)} Get this matchup when you can.`);
+  if (mWorst && mWorst !== mBest && mScore(mWorst) <= -3) add('bad', 'Lines', `Matchup problem: ${vs(mWorst)}`, `${mLine(mWorst)} Keep them apart — change on the fly when that line comes out.`);
+
+  const danger = unitStats(d, game, opp).filter((u) => u.kind === 'F' && u.gf >= 2).sort((a, b) => b.gf - a.gf)[0];
+  if (danger) add('watch', 'Lines', `${theirName}'s ${unitName(game, opp, danger)} has ${danger.gf} goals`, `Shots ${danger.sf}–${danger.sa} while they're out. Put your best defensive line and pair against them.`);
 }
 
 /** What each period looked like for `focus`: the result and what drove it. */

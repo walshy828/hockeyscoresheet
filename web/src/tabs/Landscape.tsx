@@ -26,6 +26,7 @@ import type { ClockTime } from '../actions.ts';
 import { useMarkers } from './Score.tsx';
 import { useUnits } from '../units.ts';
 import { GOAL_TAGS } from '../../../shared/src/tags.ts';
+import { IntermissionSheet } from '../components/Intermission.tsx';
 
 const other = (s: Side): Side => (s === 'home' ? 'away' : 'home');
 const STRENGTHS: Strength[] = ['EV', 'PP', 'SH', 'EN', 'PS'];
@@ -53,6 +54,7 @@ export function LandscapeScore(nav: Nav) {
   /** faceoff dot picked on the centre rink while play is stopped */
   const [foDot, setFoDot] = useState<string | undefined>();
   const stopped = !c.running && c.remaining > 0;
+  const [report, setReport] = useState(false);
   const vars = useTeamVars(filter.team === 'all' ? undefined : filter.team);
 
   const open = (i: ActionInit) => i.kind === 'faceoff'
@@ -158,6 +160,16 @@ export function LandscapeScore(nav: Nav) {
             </div>
           ) : <MapView filter={filter} onFilter={setFilter} onTap={(x, y) => setFlow({ kind: 'shot', team: other(defenderAt(game, x)), x, y })}
             dots={stopped ? { selected: foDot, onPick: (id) => setFoDot(foDot === id ? undefined : id) } : undefined} />}
+          {!c.running && c.remaining <= 0 && (
+            <div className="ls-whistle ls-inter" role="group" aria-label="End of period">
+              <div className="ls-whistle-info"><b>End of the {periodName(c.period, game.rules)}</b><span className="muted">Score {d.score.home}–{d.score.away} · shots {sog('home')}–{sog('away')}</span></div>
+              <div className="ls-whistle-win">
+                <button className="btn primary" onClick={() => setReport(true)}>📋 Intermission report</button>
+                {(c.period < game.rules.periods || (game.rules.otEnabled && d.score.home === d.score.away)) &&
+                  <button className="btn" onClick={() => void actions.nextPeriod()}>Set up {periodName(c.period + 1, game.rules)} ▶</button>}
+              </div>
+            </div>
+          )}
           {stopped && <WhistleBar dot={foDot} setDot={setFoDot} rinkShown={view === 'rink'}
             onMore={(x, y) => setFlow({ kind: 'faceoff', team: 'home', x, y })} />}
           <div className="ls-tools">
@@ -172,6 +184,7 @@ export function LandscapeScore(nav: Nav) {
 
       {flow && (flow.kind === 'faceoff' ? <FaceoffFlow key="f" init={{ team: flow.team, player: flow.player, x: flow.x, y: flow.y }} onClose={() => setFlow(null)} /> : flow.kind === 'ice' ? <IceFlow key="i" init={flow} onClose={() => setFlow(null)} /> : flow.kind === 'shot' ? <ShotFlow key="s" init={flow} onClose={() => setFlow(null)} /> : <PenaltyFlow key="p" init={flow} onClose={() => setFlow(null)} />)}
       {editing && <EditSheet e={editing} onClose={() => setEditing(null)} />}
+      {report && <IntermissionSheet period={c.period} onClose={() => setReport(false)} />}
       {penId && <PenaltySheet id={penId} onClose={() => setPenId(null)} onEdit={() => { const e = d.events.find((x) => x.id === penId); setPenId(null); if (e) editEvent(e); }} />}
     </div>
   );

@@ -18,8 +18,9 @@ export interface GoalRec {
   onIce: Record<Side, string[]>;
 }
 export interface GoalieChange { ev: GameEvent; side: Side; player: string | null; t: number }
-export interface ShotRec { ev: GameEvent; d: ShotData; t: number }
-export interface FaceoffRec { ev: GameEvent; d: FaceoffData; t: number }
+/** `onIce`: skaters on the ice for each team when it was recorded (from the shift log) */
+export interface ShotRec { ev: GameEvent; d: ShotData; t: number; onIce: Record<Side, string[]> }
+export interface FaceoffRec { ev: GameEvent; d: FaceoffData; t: number; onIce: Record<Side, string[]> }
 export interface PenaltyRec {
   ev: GameEvent; d: PenaltyData; start: number; end: number; /** elapsed time it actually ends (may shorten on PP goal) */
   endedByGoal?: boolean;
@@ -189,6 +190,8 @@ export function derive(allEvents: GameEvent[], game: Game, now: number = Date.no
     d.onIce[side].delete(player);
     if (end > start) d.shifts.push({ side, player, start, end });
   };
+  const skaters = (s: Side) => [...d.onIce[s]].filter((id) => posOf.get(id) !== 'G');
+  const snap = () => ({ home: skaters('home'), away: skaters('away') });
   const activeAt = (side: Side, t: number) => d.penalties.filter((p) => p.d.team === side && !p.d.noPP && p.start <= t && t < p.end);
 
   for (const e of timeline) {
@@ -246,8 +249,7 @@ export function derive(allEvents: GameEvent[], game: Game, now: number = Date.no
             else { act.end = t; act.endedByGoal = true; }
           }
         }
-        const skaters = (s: Side) => [...d.onIce[s]].filter((id) => posOf.get(id) !== 'G');
-        d.goals.push({ ev: e, d: x, t, home: d.score.home, away: d.score.away, goalie: d.goalie[opp], onIce: { home: skaters('home'), away: skaters('away') } });
+        d.goals.push({ ev: e, d: x, t, home: d.score.home, away: d.score.away, goalie: d.goalie[opp], onIce: snap() });
         break;
       }
       case 'shot': {
@@ -259,7 +261,7 @@ export function derive(allEvents: GameEvent[], game: Game, now: number = Date.no
           const gl = goalieOn(opp);
           if (gl) { const gs = stat(opp, gl); gs.sa++; gs.sv++; }
         }
-        d.shots.push({ ev: e, d: x, t });
+        d.shots.push({ ev: e, d: x, t, onIce: snap() });
         break;
       }
       case 'faceoff': {
@@ -267,7 +269,7 @@ export function derive(allEvents: GameEvent[], game: Game, now: number = Date.no
         d.byPeriod.fo[x.team][pi]++;
         if (x.player) stat(x.team, x.player).fow++;
         if (x.loser) stat(other(x.team), x.loser).fol++;
-        d.faceoffs.push({ ev: e, d: x, t });
+        d.faceoffs.push({ ev: e, d: x, t, onIce: snap() });
         break;
       }
       case 'penaltyEnd': {
