@@ -16,6 +16,8 @@ export interface Roster {
   teamId?: string;
   name: string;
   color: string;
+  /** secondary colour: borders and accents that tell two similar teams apart */
+  color2?: string;
   players: Player[];
 }
 
@@ -46,6 +48,7 @@ export interface Team {
   id: string;
   name: string;
   color: string;
+  color2?: string;
   players: Player[];
   /** league / division this team plays in */
   league?: string;

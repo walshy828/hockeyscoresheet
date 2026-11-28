@@ -1,6 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Side } from '../../../shared/src/types.ts';
 import { FACEOFF_DOTS } from '../../../shared/src/rink.ts';
+import { useLocalSetting } from '../theme.ts';
 
 export interface Marker { id: string; x: number; y: number; team: Side; kind: 'goal' | 'shot' | 'miss' | 'block' | 'faceoff' }
 
@@ -34,6 +35,8 @@ interface Props {
   dots?: { selected?: string; onPick: (id: string) => void };
   /** centre (rink coords) of the area to magnify; null/undefined shows the whole rink */
   zoom?: { x: number; y: number; level?: number } | null;
+  /** false = markers ignore taps/hover so a tap always lands on the ice (entry mode); press-and-hold on a marker still opens its bubble */
+  markersInteractive?: boolean;
   /** press and hold on the ice (rink coords); suppresses the tap that would follow */
   onLongPress?: (x: number, y: number) => void;
   /** legend entries act as toggles: highlighted kinds stay bold, the rest fade */
@@ -46,6 +49,13 @@ interface Props {
 }
 
 export const ZOOM = 4;
+
+/** how big shot markers are drawn (a user setting): compact fits busy games, large is easiest to tap */
+export type MarkerSize = 'compact' | 'standard' | 'large';
+export const MARKER_SIZES: Record<MarkerSize, number> = { compact: 0.6, standard: 0.8, large: 1 };
+/** markers closer than this (feet, before zoom) are drawn as one stack with a count */
+const STACK = 2.4;
+const RANK: Record<Marker['kind'], number> = { goal: 0, shot: 1, block: 2, miss: 3, faceoff: 4 };
 
 const GOAL_STAR = '0,-3.6 1.05,-1.2 3.6,-1.05 1.6,0.65 2.2,3.4 0,1.9 -2.2,3.4 -1.6,0.65 -3.6,-1.05 -1.05,-1.2';
 
@@ -79,7 +89,7 @@ function MarkerShape({ m, k = 1 }: { m: Marker; k?: number }) {
 /** legend rows: `shot` markers are shots on net */
 const KEY: { shape: Marker['kind']; label: string }[] = [
   { shape: 'goal', label: 'Goal' }, { shape: 'shot', label: 'On net' }, { shape: 'miss', label: 'Missed' },
-  { shape: 'block', label: 'Blocked' }, { shape: 'faceoff', label: 'Faceoff' },
+  { shape: 'block', label: 'Blocked' },
 ];
 
 function Legend({ markers, leftTeam, highlight, onHighlight }: { markers: Marker[]; leftTeam?: Side; highlight?: ReadonlySet<Marker['kind']>; onHighlight?: (kinds: Set<Marker['kind']>) => void }) {
@@ -110,13 +120,28 @@ function Legend({ markers, leftTeam, highlight, onHighlight }: { markers: Marker
 /** shrink long team names to fit within an end zone */
 const nameSize = (n: string) => Math.max(4, Math.min(9, 80 / (n.length * 0.9)));
 
-export function Rink({ markers = [], pending, onTap, onMarker, vertical, heat, maxVh = 48, leftLabel, rightLabel, leftTeam, perspective, selectedId, dots, zoom, legend, onLongPress, highlight, onHighlight, tipFor, onTipDetails, dotStats }: Props) {
+export function Rink({ markers = [], pending, onTap, onMarker, vertical, heat, maxVh = 48, leftLabel, rightLabel, leftTeam, perspective, selectedId, dots, zoom, legend, onLongPress, markersInteractive = true, highlight, onHighlight, tipFor, onTipDetails, dotStats }: Props) {
   const g = useRef<SVGGElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const uid = useId().replace(/:/g, '');
   const wrap = useRef<HTMLDivElement>(null);
   const [tip, setTip] = useState<{ id: string; pinned: boolean } | null>(null);
   const [tipPos, setTipPos] = useState<{ x: number; y: number; below: boolean; dx: number } | null>(null);
+  const [msize] = useLocalSetting<MarkerSize>('markerSize', 'standard');
+  const mk = MARKER_SIZES[msize] ?? MARKER_SIZES.standard;
+  const s = zoom ? zoom.level ?? ZOOM : 1;
+
+  // markers sitting on top of each other collapse into one stack (drawn as the most important kind, with a count);
+  // zooming in pulls them apart, and tapping a stack lists everything in it
+  const groups = useMemo(() => {
+    if (!tipFor) return markers.map((m) => ({ rep: m, members: [m] }));
+    const out: { rep: Marker; members: Marker[] }[] = [];
+    for (const m of [...markers].sort((a, b) => RANK[a.kind] - RANK[b.kind])) {
+      const hit = out.find((o) => Math.hypot(o.rep.x - m.x, o.rep.y - m.y) <= STACK / s);
+      if (hit) hit.members.push(m); else out.push({ rep: m, members: [m] });
+    }
+    return out;
+  }, [markers, tipFor, s]);
 
   const toRink = (e: { clientX: number; clientY: number }) => {
     const pt = svg.current!.createSVGPoint();
@@ -150,6 +175,13 @@ export function Rink({ markers = [], pending, onTap, onMarker, vertical, heat, m
         press.current = null; held.current = true;
         if (navigator.vibrate) navigator.vibrate(15);
         const { x, y } = toRink({ clientX, clientY });
+        // holding on a marker inspects it (works even in entry mode); holding on bare ice falls through
+        if (tipFor) {
+          const reach = 4.5 / (zoom ? zoom.level ?? ZOOM : 1);
+          let best: Marker | undefined, bd = reach;
+          for (const m of groups.map((gr) => gr.rep)) { const dd = Math.hypot(m.x - x, m.y - y); if (dd <= bd) { best = m; bd = dd; } }
+          if (best) { setTip({ id: best.id, pinned: true }); return; }
+        }
         onLongPress(x, y);
       }, 450),
     };
@@ -181,7 +213,6 @@ export function Rink({ markers = [], pending, onTap, onMarker, vertical, heat, m
     }
   }
 
-  const s = zoom ? zoom.level ?? ZOOM : 1;
   const zx = zoom ? Math.min(RINK_W - RINK_W / s, Math.max(0, zoom.x - RINK_W / s / 2)) : 0;
   const zy = zoom ? Math.min(RINK_H - RINK_H / s, Math.max(0, zoom.y - RINK_H / s / 2)) : 0;
   const zt = zoom ? ` scale(${s}) translate(${-zx} ${-zy})` : '';
@@ -191,6 +222,7 @@ export function Rink({ markers = [], pending, onTap, onMarker, vertical, heat, m
   const lc = leftTeam === 'away' ? 'mk-away' : 'mk-home';
   const rc = leftTeam === 'away' ? 'mk-home' : 'mk-away';
   const cy = RINK_H / 2;
+  const stackAt = tip ? groups.find((gr) => gr.rep.id === tip.id)?.members : undefined;
 
   return (
     <div ref={wrap} className={`rinkwrap ${legend ? 'withkey' : ''}`} style={{ position: 'relative' }}>
@@ -296,12 +328,22 @@ export function Rink({ markers = [], pending, onTap, onMarker, vertical, heat, m
               </g>
             );
           })}
-          {markers.map((m) => <g key={m.id} opacity={highlight?.size && !highlight.has(m.kind) ? 0.14 : 1}><MarkerShape m={m} k={1 / s} /></g>)}
-          {onMarker && markers.map((m) => (
-            <circle key={`hit${m.id}`} cx={m.x} cy={m.y} r={4.5 / s} fill="transparent" style={{ cursor: 'pointer' }} role="button" aria-label={`${m.kind} marker`} onClick={(e) => { e.stopPropagation(); onMarker(m.id); }} />
+          {groups.map(({ rep: m, members }) => (
+            <g key={m.id} opacity={highlight?.size && !members.some((x) => highlight.has(x.kind)) ? 0.14 : 1}>
+              <MarkerShape m={m} k={mk / s} />
+              {members.length > 1 && (
+                <g transform={`translate(${m.x} ${m.y}) scale(${mk / s})`} pointerEvents="none">
+                  <circle className="mk-count" cx="2.6" cy="-2.6" r="2.1" />
+                  <text className="mk-count-t" x="2.6" y="-1.6" fontSize="3">{members.length}</text>
+                </g>
+              )}
+            </g>
           ))}
-          {tipFor && markers.map((m) => (
-            <circle key={`tip${m.id}`} cx={m.x} cy={m.y} r={4.5 / s} fill="transparent" style={{ cursor: 'pointer' }} role="button" aria-label={`${m.kind} marker`}
+          {onMarker && groups.map(({ rep: m }) => (
+            <circle key={`hit${m.id}`} cx={m.x} cy={m.y} r={4.5 / s} fill="transparent" style={{ cursor: 'pointer', pointerEvents: markersInteractive ? undefined : 'none' }} role="button" aria-label={`${m.kind} marker`} onClick={(e) => { e.stopPropagation(); onMarker(m.id); }} />
+          ))}
+          {tipFor && groups.map(({ rep: m }) => (
+            <circle key={`tip${m.id}`} cx={m.x} cy={m.y} r={4.5 / s} fill="transparent" style={{ cursor: 'pointer', pointerEvents: markersInteractive ? undefined : 'none' }} role="button" aria-label={`${m.kind} marker`}
               onPointerEnter={(e) => { if (e.pointerType === 'mouse') setTip((t) => (t?.pinned ? t : { id: m.id, pinned: false })); }}
               onPointerLeave={(e) => { if (e.pointerType === 'mouse') setTip((t) => (t?.pinned ? t : null)); }}
               onClick={(e) => { e.stopPropagation(); setTip((t) => (t?.pinned && t.id === m.id ? null : { id: m.id, pinned: true })); }} />
@@ -332,8 +374,25 @@ export function Rink({ markers = [], pending, onTap, onMarker, vertical, heat, m
       </svg>
       {tip && tipPos && tipFor && (
         <div className={`rink-tip ${tipPos.below ? 'below' : ''} ${tip.pinned ? 'pinned' : ''}`} style={{ left: tipPos.x, top: tipPos.y, ['--dx' as string]: `${tipPos.dx}px` }} role="tooltip">
-          {tipFor(tip.id)}
-          {tip.pinned && onTipDetails && <button className="btn sm" onClick={(e) => { e.stopPropagation(); onTipDetails(tip.id); }}>Details ›</button>}
+          {stackAt && stackAt.length > 1 ? (
+            <>
+              <b>{stackAt.length} markers here</b>
+              <div className="tip-list">
+                {stackAt.map((m) => (
+                  <div key={m.id} className="tip-row">
+                    {tipFor(m.id)}
+                    {tip.pinned && onTipDetails && <button className="btn sm" onClick={(e) => { e.stopPropagation(); onTipDetails(m.id); }}>Details ›</button>}
+                  </div>
+                ))}
+              </div>
+              {!zoom ? <small>Zoom in to pull them apart</small> : null}
+            </>
+          ) : (
+            <>
+              {tipFor(tip.id)}
+              {tip.pinned && onTipDetails && <button className="btn sm" onClick={(e) => { e.stopPropagation(); onTipDetails(tip.id); }}>Details ›</button>}
+            </>
+          )}
         </div>
       )}
       {legend && <Legend markers={markers} leftTeam={leftTeam} highlight={highlight} onHighlight={onHighlight} />}

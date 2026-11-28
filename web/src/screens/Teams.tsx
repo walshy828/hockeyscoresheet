@@ -26,7 +26,7 @@ export function Teams() {
         {live.map((t) => (
           <div key={t.id} className="card row" style={{ padding: 0, overflow: 'hidden' }}>
             <button className="tap grow" style={{ all: 'unset', cursor: 'pointer', padding: 14, flex: 1, minWidth: 0 }} onClick={() => nav(`/teams/${t.id}`)}>
-              <div className="row"><span className="dot" style={{ background: t.color }} /><b className="grow">{t.name || 'Unnamed'}</b>{t.id === myId && <span className="badge final">My team</span>}<span className="muted small">{t.players.length} players ›</span></div>
+              <div className="row"><span className="dot" style={{ background: t.color, boxShadow: `0 0 0 2px ${t.color2 ?? t.color}` }} /><b className="grow">{t.name || 'Unnamed'}</b>{t.id === myId && <span className="badge final">My team</span>}<span className="muted small">{t.players.length} players ›</span></div>
               {(t.league || q.trim()) && <div className="muted small" style={{ marginTop: 4 }}>{t.league}{q.trim() && t.players.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 3).map((p) => ` · #${p.number} ${p.name}`).join('')}</div>}
             </button>
             <button className="btn ghost icon" style={{ height: 'auto', borderRadius: 0, borderLeft: '1px solid var(--line)', width: 56 }} aria-label={t.favorite ? 'Remove favorite' : 'Add favorite'} onClick={() => void db.teams.put({ ...t, favorite: !t.favorite, updated: Date.now() })}>{t.favorite ? '★' : '☆'}</button>
@@ -66,7 +66,8 @@ export function TeamEdit() {
       <div className="col">
         <div className="row">
           <label className="field grow"><span>Team name</span><input value={t.name} onChange={(e) => setT({ ...t, name: e.target.value })} placeholder="Wildcats 14U" /></label>
-          <label className="field" style={{ width: 80 }}><span>Color</span><input type="color" style={{ padding: 2 }} value={t.color} onChange={(e) => setT({ ...t, color: e.target.value })} /></label>
+          <label className="field" style={{ width: 72 }}><span>Primary</span><input type="color" style={{ padding: 2 }} value={t.color} onChange={(e) => setT({ ...t, color: e.target.value })} /></label>
+          <label className="field" style={{ width: 72 }}><span>Secondary</span><input type="color" style={{ padding: 2 }} value={t.color2 ?? t.color} onChange={(e) => setT({ ...t, color2: e.target.value })} /></label>
         </div>
         <label className="field"><span>League / division</span><input value={t.league ?? ''} onChange={(e) => setT({ ...t, league: e.target.value })} placeholder="Tuesday Night League" /></label>
         <div className="row">

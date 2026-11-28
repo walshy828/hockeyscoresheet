@@ -38,7 +38,7 @@ interface Nav { onSettings: () => void; onHome: () => void; onShare: () => void;
 function useTeamVars(team?: Side) {
   const { game } = useGame();
   const dark = useIsDark();
-  return teamVars(game.home.color, game.away.color, dark, team) as React.CSSProperties;
+  return teamVars(game.home.color, game.away.color, dark, team, game.home.color2, game.away.color2) as React.CSSProperties;
 }
 type Flow = { kind: 'shot' | 'penalty' | 'ice' | 'faceoff'; team: Side; player?: string; result?: 'save' | 'miss' | 'block' | 'goal'; x?: number; y?: number; edit?: GameEvent };
 
@@ -449,11 +449,14 @@ function MapView({ filter, onFilter, onTap, dots }: { filter: Filter; onFilter: 
   const scoped = !allPeriods && filter.period === 'all';
   const markers = useMemo(() => {
     const ok = new Set(d.events.filter((e) => matches(e, filter) && (!scoped || e.period === c.period)).map((e) => e.id));
-    const fo = d.faceoffs.filter((f) => f.d.x != null).map((f): Marker => ({ id: f.ev.id, x: f.d.x!, y: f.d.y!, team: f.d.team, kind: 'faceoff' }));
-    return [...base, ...fo].filter((m) => ok.has(m.id));
+    // faceoffs are not drawn on the rink: they live in the Faceoffs stats (win rate per dot)
+    return base.filter((m) => ok.has(m.id));
   }, [base, d, filter, scoped, c.period]);
   const { leftTeam, leftLabel, rightLabel } = rinkEnds(game);
   const [info, setInfo] = useState<string | null>(null);
+  // entry mode (default): every tap records a shot, even on top of an existing marker. View mode: taps inspect markers.
+  const [mode, setMode] = useState<'add' | 'view'>('add');
+  const adding = !!onTap && mode === 'add';
   const step = (dir: 1 | -1) => setZoom((z) => {
     const i = z ? ZOOM_STEPS.indexOf(z.level) + dir : 0;
     return i < 0 ? null : { x: z?.x ?? 100, y: z?.y ?? 42.5, level: ZOOM_STEPS[Math.min(i, ZOOM_STEPS.length - 1)] };
@@ -469,6 +472,10 @@ function MapView({ filter, onFilter, onTap, dots }: { filter: Filter; onFilter: 
           </div>
         </div>
         <div className="rink-bar-r">
+          {onTap && <div className="seg" aria-label="Rink tap mode">
+            <button className={mode === 'add' ? 'on' : ''} aria-pressed={mode === 'add'} onClick={() => setMode('add')}>＋ Add</button>
+            <button className={mode === 'view' ? 'on' : ''} aria-pressed={mode === 'view'} onClick={() => setMode('view')}>👁 View</button>
+          </div>}
           {zoom && !coarse && <div className="seg rink-zoom" aria-label="Magnification">
             <button aria-label="Less magnification" onClick={() => step(-1)}>−</button>
             <span className="lvl">{zoom.level}×</span>
@@ -481,12 +488,12 @@ function MapView({ filter, onFilter, onTap, dots }: { filter: Filter; onFilter: 
       </div>
       <div className="rink-stage" ref={stage} style={coarse ? { touchAction: 'none' } : undefined}>
         <Rink vertical={false} markers={markers} maxVh={50} legend leftTeam={leftTeam} leftLabel={leftLabel} rightLabel={rightLabel}
-          tipFor={(id) => <MarkerTip id={id} />} onTipDetails={setInfo} onTap={onTap} dots={dots}
+          tipFor={(id) => <MarkerTip id={id} />} onTipDetails={setInfo} onTap={adding || !onTap ? onTap : undefined} markersInteractive={!adding} dots={dots}
           zoom={zoom} onLongPress={(x, y) => setZoom((z) => ({ x, y, level: z?.level ?? ZOOM_STEPS[1] }))}
           highlight={highlight} onHighlight={setHighlight} />
         {zoom && !coarse && <MiniMap markers={markers} zoom={zoom} onMove={(x, y) => setZoom({ ...zoom, x, y })} />}
       </div>
-      <div className="muted small">{onTap ? 'Tap the ice to record a shot or goal from that spot · ' : ''}{coarse ? 'pinch to zoom' : zoom ? 'press and hold to re-centre' : 'press and hold to zoom'}</div>
+      <div className="muted small">{onTap ? (adding ? 'Tap anywhere to record a shot or goal (even on top of another) · hold a marker to view it · ' : 'Tap a marker to view it · switch to Add to record · ') : ''}{coarse ? 'pinch to zoom' : zoom ? 'press and hold to re-centre' : 'press and hold to zoom'}</div>
       {info && <MarkerInfo id={info} onClose={() => setInfo(null)} />}
     </div>
   );

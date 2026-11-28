@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useRef, useState } from 'react';
 import { db, exportAll, importAll, kvGet, kvSet } from '../db.ts';
 import { syncNow, useSyncStatus } from '../sync.ts';
+import type { MarkerSize } from '../components/Rink.tsx';
 import { ACCENT_PRESETS, DEFAULT_ACCENT, useAccent, useLocalSetting, useThemePref, type ThemePref } from '../theme.ts';
 import { DEFAULT_PRESET, PRESET_LABELS } from '../../../shared/src/rules.ts';
 import { download, toast } from '../components/ui.tsx';
@@ -11,6 +12,7 @@ export function Settings() {
   const [theme, setTheme] = useThemePref();
   const layout = useScoreLayout();
   const [accent, setAccent] = useAccent();
+  const [markerSize, setMarkerSize] = useLocalSetting<MarkerSize>('markerSize', 'standard');
   const [haptics, setHaptics] = useLocalSetting('haptics', true);
   const [lang, setLang] = useLocalSetting('voiceLang', 'en-US');
   const preset = useLiveQuery(() => kvGet('defaultPreset', DEFAULT_PRESET), []) ?? DEFAULT_PRESET;
@@ -50,6 +52,14 @@ export function Settings() {
               <button className={layout.pref !== 'classic' ? 'on' : ''} onClick={() => setScoreLayout('landscape')}>Landscape</button>
               <button className={layout.pref === 'classic' ? 'on' : ''} onClick={() => setScoreLayout('classic')}>Classic (going away)</button>
             </div>
+          </div>
+          <div className="field"><span>Shot marker size</span>
+            <div className="seg" role="radiogroup" aria-label="Shot marker size">
+              {(['compact', 'standard', 'large'] as MarkerSize[]).map((z) => (
+                <button key={z} role="radio" aria-checked={markerSize === z} className={markerSize === z ? 'on' : ''} onClick={() => setMarkerSize(z)}>{z[0].toUpperCase() + z.slice(1)}</button>
+              ))}
+            </div>
+            <span className="muted small">Compact keeps busy games readable; Large is easier to tap. Overlapping shots collapse into a numbered stack, and zooming in pulls them apart.</span>
           </div>
           <label className="row"><input type="checkbox" style={{ width: 24, minHeight: 24 }} checked={haptics} onChange={(e) => setHaptics(e.target.checked)} /> Vibrate on tap (Android)</label>
         </div>

@@ -69,8 +69,8 @@ export function Games() {
                 {myId && (g.home.teamId === myId || g.away.teamId === myId) ? <span title="My team">★</span> : null}
                 {g.dirty ? <span title="Not yet synced">⟳</span> : null}
               </div>
-              <div className="row"><span className="dot home" style={{ background: g.home.color }} /><b className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sideName(g, 'home')}</b><b style={{ fontSize: 24 }}>{d.score.home}</b></div>
-              <div className="row"><span className="dot" style={{ background: g.away.color }} /><b className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sideName(g, 'away')}</b><b style={{ fontSize: 24 }}>{d.score.away}</b></div>
+              <div className="row"><span className="dot home" style={{ background: g.home.color, boxShadow: `0 0 0 2px ${g.home.color2 ?? g.home.color}` }} /><b className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sideName(g, 'home')}</b><b style={{ fontSize: 24 }}>{d.score.home}</b></div>
+              <div className="row"><span className="dot" style={{ background: g.away.color, boxShadow: `0 0 0 2px ${g.away.color2 ?? g.away.color}` }} /><b className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sideName(g, 'away')}</b><b style={{ fontSize: 24 }}>{d.score.away}</b></div>
               {g.venue && <div className="muted small" style={{ marginTop: 4 }}>{g.venue}</div>}
             </button>
             <button className="btn ghost icon" style={{ height: 'auto', borderRadius: 0, borderLeft: '1px solid var(--line)', width: 56 }} aria-label="Game options" onClick={() => setMenu(g)}>⋯</button>

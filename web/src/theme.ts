@@ -118,21 +118,28 @@ export function teamNameStyle(color: string, dark: boolean): { color: string; pi
 }
 
 /** CSS vars for a screen/overlay: --home/--away legible, plus --team (raw colour) for tinting the background to one team. */
-export function teamVars(home: string, away: string, dark: boolean, team?: 'home' | 'away'): Record<string, string> {
-  const [h, a] = apart(home, away);
+export function teamVars(home: string, away: string, dark: boolean, team?: 'home' | 'away', home2?: string, away2?: string): Record<string, string> {
+  const [h, a] = apart(home, away, home2, away2);
   const ice = dark ? ICE.dark : ICE.light;
+  // the secondary colour edges every marker and dot; with none set it matches the primary (no visible change)
+  const h2 = home2 && validHex(home2) ? home2 : h, a2 = away2 && validHex(away2) ? away2 : a;
   return {
     '--home': readableTeam(h, dark), '--away': readableTeam(a, dark),
     // shot-map markers are judged against the ice they sit on
     '--home-m': readableTeam(h, dark, ice), '--away-m': readableTeam(a, dark, ice),
+    '--home-2': readableTeam(h2, dark), '--away-2': readableTeam(a2, dark),
+    '--home-2m': readableTeam(h2, dark, ice), '--away-2m': readableTeam(a2, dark, ice),
     ...(team ? { '--team': team === 'home' ? home : away } : {}),
   };
 }
 
 const dist = (a: string, b: string) => { const [x, y] = [rgb(a), rgb(b)]; return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
-/** Two near-identical team colours would make the shot map unreadable: nudge the away side to a distinct hue for display only. */
-export function apart(home: string, away: string): [string, string] {
+/** Two near-identical team colours would make the shot map unreadable: nudge the away side to a distinct hue for display only
+ *  (unless the secondary colours already set them apart). */
+export function apart(home: string, away: string, home2?: string, away2?: string): [string, string] {
   if (!validHex(home) || !validHex(away) || dist(home, away) >= 90) return [home, away];
+  // same primary colour but different secondaries (maroon/black vs maroon/gold): the borders already tell them apart
+  if (home2 && away2 && validHex(home2) && validHex(away2) && dist(home2, away2) >= 90) return [home, away];
   const alt = ['#1f7ae0', '#e8553d', '#10b981', '#f5a30b'].find((c) => dist(c, home) >= 150) ?? '#1f7ae0';
   return [home, alt];
 }

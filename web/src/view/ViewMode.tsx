@@ -45,7 +45,7 @@ export function ViewMode({ live, toggleMode, onGames, onEdit, onReopen }: Props)
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => { body.current?.scrollTo({ top: 0 }); }, [section]);
 
-  const vars = teamVars(game.home.color, game.away.color, dark) as CSSProperties;
+  const vars = teamVars(game.home.color, game.away.color, dark, undefined, game.home.color2, game.away.color2) as CSSProperties;
   const pens = activePenalties(d);
   const sog = (s: Side) => d.byPeriod.sog[s].reduce((a, b) => a + b, 0);
   const focusValue = useMemo(() => ({ focus, setFocus }), [focus, setFocus]);

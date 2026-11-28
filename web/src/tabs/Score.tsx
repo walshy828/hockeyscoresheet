@@ -45,8 +45,9 @@ export function ScoreTab() {
   const base = useMarkers();
   const markers = useMemo<Marker[]>(() => [
     ...base,
-    ...d.faceoffs.filter((f) => f.d.x != null).map((f): Marker => ({ id: f.ev.id, x: f.d.x!, y: f.d.y!, team: f.d.team, kind: 'faceoff' })),
-  ], [base, d]);
+    // faceoffs only appear while one is selected (so it can be moved); otherwise they are left to the Faceoffs stats
+    ...d.faceoffs.filter((f) => f.d.x != null && f.ev.id === selId).map((f): Marker => ({ id: f.ev.id, x: f.d.x!, y: f.d.y!, team: f.d.team, kind: 'faceoff' })),
+  ], [base, d, selId]);
   const selected = selId ? d.events.find((e) => e.id === selId) : undefined;
   const select = (id: string | null) => { setSelId(id); setMoving(false); };
   const place = async (x: number, y: number) => {

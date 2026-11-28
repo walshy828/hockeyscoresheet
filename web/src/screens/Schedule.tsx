@@ -10,7 +10,7 @@ import { useMyTeamId } from '../teamsearch.ts';
 
 const GAMES = 20;
 const thisSeason = () => { const y = new Date().getFullYear(); return `${y}-${String(y + 1).slice(2)}`; };
-const asRoster = (t: Team): Roster => ({ teamId: t.id, name: t.name, color: t.color, players: t.players.map((p) => ({ ...p })) });
+const asRoster = (t: Team): Roster => ({ teamId: t.id, name: t.name, color: t.color, color2: t.color2, players: t.players.map((p) => ({ ...p })) });
 
 interface Row { opp: string; home: boolean; date: string }
 const blankRows = (): Row[] => Array.from({ length: GAMES }, () => ({ opp: '', home: true, date: '' }));

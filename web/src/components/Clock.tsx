@@ -60,36 +60,75 @@ function ClockSheet({ onClose }: { onClose: () => void }) {
   const c = useClock();
   const [m, setM] = useState('');
   const [s, setS] = useState('');
+  const [exact, setExact] = useState(false);
   const nudge = (d: number) => void actions.adjustClock(d);
   const apply = () => {
     const secs = Math.min(Number(m || 0), 99) * 60 + Math.min(Number(s || 0), 59);
     void actions.setClock(secs, undefined, c.running);
-    onClose();
+    setM(''); setS(''); setExact(false);
   };
   const maxP = game.rules.periods + (game.rules.otEnabled ? 1 : 0);
+  const periods = Array.from({ length: Math.max(maxP, c.period) }, (_, i) => i + 1);
+  const cls = c.remaining <= 0 ? 'zero' : c.running ? 'run' : 'stop';
+  // minus on the left, plus on the right, biggest step last: fine tuning is the most common move
+  const steps: { sec: number; label: string; unit: string }[] = [
+    { sec: 1, label: '1', unit: 'sec' },
+    { sec: 10, label: '10', unit: 'sec' },
+    { sec: 60, label: '1', unit: 'min' },
+  ];
   return (
-    <Sheet title="Adjust clock" onClose={onClose}>
-      <div className="col">
-        <div style={{ textAlign: 'center', fontSize: 52, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{fmtClock(c.remaining)}</div>
-        <div className="muted small" style={{ textAlign: 'center' }}>Out of sync with the horn? Nudge it, or type the exact time shown on the scoreboard.</div>
-        <div className="row">
-          {[-60, -10, -1].map((d) => <button key={d} className="btn grow" onClick={() => nudge(d)}>−{Math.abs(d) >= 60 ? '1m' : Math.abs(d) + 's'}</button>)}
-          {[1, 10, 60].map((d) => <button key={d} className="btn grow" onClick={() => nudge(d)}>+{d >= 60 ? '1m' : d + 's'}</button>)}
+    <Sheet onClose={onClose}>
+      <div className="cs">
+        <div className={`cs-face ${cls}`}>
+          <div className="cs-state">{c.running ? 'RUNNING' : c.remaining >= c.len ? 'READY' : 'STOPPED'}</div>
+          <div className="cs-time">{fmtClock(c.remaining)}</div>
         </div>
-        <div className="row">
-          <input aria-label="Minutes" inputMode="numeric" placeholder="MM" value={m} onChange={(e) => setM(e.target.value.replace(/\D/g, '').slice(0, 2))} style={{ textAlign: 'center', fontSize: 24 }} />
-          <b>:</b>
-          <input aria-label="Seconds" inputMode="numeric" placeholder="SS" value={s} onChange={(e) => setS(e.target.value.replace(/\D/g, '').slice(0, 2))} style={{ textAlign: 'center', fontSize: 24 }} />
-          <button className="btn primary" disabled={!m && !s} onClick={apply}>Set</button>
+
+        <button className={`cs-go ${c.running ? 'stop' : 'start'}`} onClick={() => void actions.toggleClock()} disabled={!c.running && c.remaining <= 0}>
+          {c.running ? '⏸  Stop clock' : '▶  Start clock'}
+        </button>
+
+        <div className="cs-nudge" role="group" aria-label="Nudge clock">
+          {steps.map((st) => (
+            <div className="cs-nrow" key={st.sec}>
+              <button className="cs-n minus" aria-label={`Remove ${st.label} ${st.unit}`} onClick={() => nudge(-st.sec)}>
+                <span className="cs-sign">−</span><b>{st.label}</b><i>{st.unit}</i>
+              </button>
+              <button className="cs-n plus" aria-label={`Add ${st.label} ${st.unit}`} onClick={() => nudge(st.sec)}>
+                <span className="cs-sign">+</span><b>{st.label}</b><i>{st.unit}</i>
+              </button>
+            </div>
+          ))}
         </div>
-        <div className="row">
-          <button className="btn grow" onClick={() => { void actions.setClock(c.len, undefined, false); onClose(); }}>Reset period</button>
-          <button className="btn grow" onClick={() => { void actions.setClock(0, undefined, false); onClose(); }}>End period (0:00)</button>
+
+        <div className="cs-label">Period</div>
+        <div className="cs-periods" role="group" aria-label="Period">
+          {periods.map((p) => (
+            <button key={p} className={`cs-p ${p === c.period ? 'on' : ''}`} aria-pressed={p === c.period}
+              onClick={() => { if (p !== c.period) void actions.setClock(periodLength(p, game.rules), p, false); }}>
+              {periodName(p, game.rules)}
+            </button>
+          ))}
+          <button className="cs-p next" onClick={() => { void actions.nextPeriod(); }} aria-label="Next period">Next ›</button>
         </div>
-        <div className="row">
-          <button className="btn grow" disabled={c.period <= 1} onClick={() => { void actions.setClock(0, c.period - 1, false); onClose(); }}>‹ Previous period</button>
-          <button className="btn grow" disabled={c.period >= maxP + 3} onClick={() => { void actions.nextPeriod(); onClose(); }}>Next period ›</button>
+
+        <div className="cs-quick">
+          <button className="btn grow" onClick={() => void actions.setClock(c.len, undefined, false)}>↺ Reset to {fmtClock(c.len)}</button>
+          <button className="btn grow" onClick={() => void actions.setClock(0, undefined, false)}>⏹ End period</button>
         </div>
+
+        {exact ? (
+          <div className="cs-exact">
+            <input aria-label="Minutes" autoFocus inputMode="numeric" placeholder="MM" value={m} onChange={(e) => setM(e.target.value.replace(/\D/g, '').slice(0, 2))} />
+            <b>:</b>
+            <input aria-label="Seconds" inputMode="numeric" placeholder="SS" value={s} onChange={(e) => setS(e.target.value.replace(/\D/g, '').slice(0, 2))} onKeyDown={(e) => e.key === 'Enter' && (m || s) && apply()} />
+            <button className="btn primary" disabled={!m && !s} onClick={apply}>Set</button>
+          </div>
+        ) : (
+          <button className="btn ghost" onClick={() => setExact(true)}>⌨ Type exact time</button>
+        )}
+
+        <button className="btn primary cs-done" onClick={onClose}>Done</button>
       </div>
     </Sheet>
   );

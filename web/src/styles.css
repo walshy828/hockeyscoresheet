@@ -189,8 +189,15 @@ input[type=checkbox], input[type=color] { accent-color: var(--accent); }
 .mk-halo { fill: #fff; stroke: #fff; opacity: .9; }
 :root[data-theme='dark'] .mk-halo { fill: #0b1426; stroke: #0b1426; opacity: .8; }
 path.mk-halo { fill: none; }
-.mk-home { fill: var(--home-m, var(--home)); stroke: var(--home-m, var(--home)); }
-.mk-away { fill: var(--away-m, var(--away)); stroke: var(--away-m, var(--away)); }
+.mk-home { fill: var(--home-m, var(--home)); stroke: var(--home-2m, var(--home-m, var(--home))); }
+.mk-away { fill: var(--away-m, var(--away)); stroke: var(--away-2m, var(--away-m, var(--away))); }
+/* misses are drawn as strokes only: they keep the primary colour (the secondary sits in the halo-edge of fills) */
+path.mk-home { stroke: var(--home-m, var(--home)); } path.mk-away { stroke: var(--away-m, var(--away)); }
+.mk-count { fill: var(--text); stroke: var(--bg, #fff); stroke-width: .5; }
+.mk-count-t { fill: var(--bg, #fff); font-weight: 800; text-anchor: middle; pointer-events: none; }
+.rink-tip .tip-list { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow: auto; }
+.rink-tip .tip-row { display: flex; flex-direction: column; gap: 1px; padding-top: 6px; border-top: 1px solid var(--line); text-align: left; }
+.rink-tip .tip-row:first-child { padding-top: 0; border-top: 0; }
 .mk-goal polygon.mk-home, .mk-goal polygon.mk-away { stroke: #fff; }
 .pulse { animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
@@ -237,8 +244,8 @@ table.t td.l, table.t th.l { text-align: left; }
 .logrow .when { width: 64px; text-align: right; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .logrow .when b { display: block; }
 .dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
-.dot.home { background: var(--home); }
-.dot.away { background: var(--away); }
+.dot.home { background: var(--home); box-shadow: 0 0 0 2px var(--home-2, var(--home)); }
+.dot.away { background: var(--away); box-shadow: 0 0 0 2px var(--away-2, var(--away)); }
 .banner { padding: 10px 14px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--text); font-size: 14px; }
 .live-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); margin-right: 4px; animation: pulse 1.2s infinite; }
 .hide-print { }
@@ -663,3 +670,38 @@ table.mx { border-collapse: separate; border-spacing: 3px; font-size: 13px; font
 .ls-btn .short { display: none; }
 @media (max-width: 900px) { .ls-btn .long { display: none; } .ls-btn .short { display: inline; } }
 @media (orientation: portrait) and (max-width: 760px) { .ls-btn .long { display: inline; } .ls-btn .short { display: none; } }
+
+/* adjust-clock sheet: big face, symmetric −/+ nudge pads, period pills. Stays open so you can keep nudging while the clock runs. */
+.cs { display: flex; flex-direction: column; gap: 12px; }
+.cs-face { text-align: center; border-radius: 20px; padding: 10px 8px 6px; border: 2px solid var(--glass-edge); background: var(--glass-2); }
+.cs-face.run { border-color: var(--ok-fill); background: color-mix(in srgb, var(--ok-fill) 12%, var(--glass-2)); }
+.cs-face.zero { border-color: var(--bad-fill); background: color-mix(in srgb, var(--bad-fill) 10%, var(--glass-2)); }
+.cs-state { font-size: 12px; font-weight: 800; letter-spacing: .12em; color: var(--muted); }
+.cs-face.run .cs-state { color: var(--ok); } .cs-face.zero .cs-state { color: var(--bad); }
+.cs-time { font-size: 72px; line-height: 1.05; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cs-face.run .cs-time { color: var(--ok); } .cs-face.zero .cs-time { color: var(--bad); }
+.cs-go { min-height: 56px; border-radius: 16px; border: 0; font-size: 19px; font-weight: 800; }
+.cs-go.start { background: var(--ok-fill); color: var(--on-ok); }
+.cs-go.stop { background: var(--bad-fill); color: var(--on-bad); }
+.cs-go:disabled { opacity: .4; }
+.cs-go:active, .cs-n:active, .cs-p:active { transform: scale(.97); }
+.cs-nudge { display: flex; flex-direction: column; gap: 8px; }
+.cs-nrow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cs-n { min-height: 58px; border-radius: 16px; border: 1px solid var(--glass-edge); display: flex; align-items: baseline; justify-content: center; gap: 4px; padding: 0 8px; font-variant-numeric: tabular-nums; transition: transform .1s; }
+.cs-n .cs-sign { font-size: 26px; font-weight: 800; line-height: 1; align-self: center; }
+.cs-n b { font-size: 28px; font-weight: 800; }
+.cs-n i { font-style: normal; font-size: 13px; font-weight: 700; opacity: .75; }
+.cs-n.minus { background: color-mix(in srgb, var(--bad) 12%, var(--glass)); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, var(--glass-edge)); }
+.cs-n.plus { background: color-mix(in srgb, var(--ok) 12%, var(--glass)); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--glass-edge)); }
+.cs-nrow:first-child .cs-n { min-height: 68px; }
+.cs-label { font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-bottom: -6px; }
+.cs-periods { display: flex; gap: 6px; }
+.cs-p { flex: 1; min-width: 0; min-height: 48px; border-radius: 14px; border: 1px solid var(--glass-edge); background: var(--glass-2); font-weight: 750; font-size: 16px; }
+.cs-p.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.cs-p.next { background: transparent; color: var(--accent); border-style: dashed; }
+.cs-quick { display: flex; gap: 8px; }
+.cs-exact { display: flex; align-items: center; gap: 8px; }
+.cs-exact input { flex: 1; min-width: 0; text-align: center; font-size: 26px; font-weight: 700; min-height: 52px; }
+.cs-exact b { font-size: 26px; }
+.cs-done { min-height: 52px; }
+@media (max-height: 640px) { .cs-time { font-size: 52px; } .cs-n, .cs-nrow:first-child .cs-n { min-height: 48px; } .cs { gap: 8px; } }

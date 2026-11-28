@@ -15,7 +15,7 @@ import { carryLineSet, emptyLineSet, findPriorLines } from '../../../shared/src/
 const localNow = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const randomPin = () => String(Math.floor(1000 + Math.random() * 9000));
 const blank = (name: string, color: string): Roster => ({ name, color, players: [] });
-const copyTeam = (t: Team): Roster => ({ teamId: t.id, name: t.name, color: t.color, players: t.players.map((p) => ({ ...p })) });
+const copyTeam = (t: Team): Roster => ({ teamId: t.id, name: t.name, color: t.color, color2: t.color2, players: t.players.map((p) => ({ ...p })) });
 
 export function GameForm() {
   const { id } = useParams();
@@ -74,7 +74,7 @@ export function GameForm() {
 
   const saveAsTeam = async (s: Side) => {
     const r = g[s];
-    const t: Team = { id: uid(), name: r.name.trim(), color: r.color, players: r.players.map(({ scratched: _s, ...p }) => p), updated: Date.now() };
+    const t: Team = { id: uid(), name: r.name.trim(), color: r.color, color2: r.color2, players: r.players.map(({ scratched: _s, ...p }) => p), updated: Date.now() };
     await db.teams.put(t);
     setSide(s, { ...r, teamId: t.id });
     toast(`Saved "${t.name}" to My teams`);
@@ -104,7 +104,8 @@ export function GameForm() {
       )}
       <div className="row">
         <label className="field grow"><span>Name</span><input value={g[s].name} onChange={(e) => setSide(s, { ...g[s], name: e.target.value })} /></label>
-        <label className="field" style={{ width: 80 }}><span>Color</span><input type="color" style={{ padding: 2 }} value={g[s].color} onChange={(e) => setSide(s, { ...g[s], color: e.target.value })} /></label>
+        <label className="field" style={{ width: 72 }}><span>Primary</span><input type="color" style={{ padding: 2 }} value={g[s].color} onChange={(e) => setSide(s, { ...g[s], color: e.target.value })} /></label>
+        <label className="field" style={{ width: 72 }}><span>Secondary</span><input type="color" style={{ padding: 2 }} value={g[s].color2 ?? g[s].color} onChange={(e) => setSide(s, { ...g[s], color2: e.target.value })} /></label>
       </div>
       {(() => {
         const prior = priorFor(s);
@@ -182,7 +183,7 @@ export function GameForm() {
         <Confirm title={`Sync ${syncPreview.t.name} roster?`} confirm="Sync"
           body={syncPreview.r.added + syncPreview.r.updated === 0 ? 'This game already matches the team roster.' : `${syncPreview.r.added} player(s) added, ${syncPreview.r.updated} updated.${syncPreview.r.kept ? ` ${syncPreview.r.kept} player(s) not on the team roster are kept.` : ''} Players you marked as not playing stay that way. Nothing is removed.`}
           onNo={() => setSyncing(null)}
-          onYes={() => { setSide(syncing, { ...g[syncing], name: syncPreview.t.name, color: syncPreview.t.color, players: syncPreview.r.players }); setSyncing(null); }} />
+          onYes={() => { setSide(syncing, { ...g[syncing], name: syncPreview.t.name, color: syncPreview.t.color, color2: syncPreview.t.color2, players: syncPreview.r.players }); setSyncing(null); }} />
       )}
     </div>
   );
