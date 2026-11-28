@@ -130,7 +130,7 @@ export function Abbr({ code, info }: { code: string; info: string }) {
 }
 
 /* ---------- undo (tap twice to confirm) ---------- */
-export function UndoButton({ onUndo, className = 'btn', what }: { onUndo: () => void; className?: string; what?: string }) {
+export function UndoButton({ onUndo, className = 'btn', what, compact }: { onUndo: () => void; className?: string; what?: string; compact?: boolean }) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     if (!armed) return;
@@ -138,8 +138,8 @@ export function UndoButton({ onUndo, className = 'btn', what }: { onUndo: () => 
     return () => clearTimeout(t);
   }, [armed]);
   return (
-    <button className={`${className}${armed ? ' danger' : ''}`} onClick={() => { if (armed) { setArmed(false); onUndo(); } else setArmed(true); }}>
-      {armed ? `Undo ${what ?? 'last'}?` : '↶ Undo'}
+    <button className={`${className}${armed ? ' danger' : ''}`} aria-label={armed ? `Confirm undo ${what ?? 'last entry'}` : `Undo${what ? ` ${what}` : ''}`} title={what ? `Undo ${what}` : 'Undo'} onClick={() => { if (armed) { setArmed(false); onUndo(); } else setArmed(true); }}>
+      {armed ? (compact ? 'Undo?' : `Undo ${what ?? 'last'}?`) : compact ? '↶' : '↶ Undo'}
     </button>
   );
 }

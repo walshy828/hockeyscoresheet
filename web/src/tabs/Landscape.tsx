@@ -8,7 +8,7 @@ import { ClockDisplay, useClock } from '../components/Clock.tsx';
 import { Rink, RINK_H, RINK_W, type Marker } from '../components/Rink.tsx';
 import type { ActionInit } from '../components/ActionSheet.tsx';
 import { GoalieSheet, goalieLabel } from '../components/GoalieSheet.tsx';
-import { VoiceButton } from '../components/Voice.tsx';
+import { VoiceButton, useVoiceEnabled } from '../components/Voice.tsx';
 import { PlayerChip, Sheet, TeamName, UndoButton, sortPlayers, toast, useLongPress } from '../components/ui.tsx';
 import { describe, pLabel, penaltyResult, sideName } from '../describe.ts';
 import { teamVars, useIsDark, useLocalSetting } from '../theme.ts';
@@ -139,6 +139,14 @@ export function LandscapeScore(nav: Nav) {
     return t.length > 26 ? t.slice(0, 25) + '…' : t;
   })();
 
+  /** switches the centre panel between the rink and the event feed; sits at the left of its toolbar */
+  const viewSeg = (
+    <div className="seg ls-viewseg" role="radiogroup" aria-label="Centre panel">
+      <button role="radio" aria-label="Rink" aria-checked={view === 'rink'} className={view === 'rink' ? 'on' : ''} onClick={() => setView('rink')}><RinkIcon /><span className="lbl"> Rink</span></button>
+      <button role="radio" aria-label="Event feed" aria-checked={view === 'feed'} className={view === 'feed' ? 'on' : ''} onClick={() => setView('feed')}>📋<span className="lbl"> Feed</span></button>
+    </div>
+  );
+
   return (
     <div className={`ls ${filter.team === 'all' ? '' : 'team-tint'}`} style={vars}>
       <header className="ls-top">
@@ -151,6 +159,7 @@ export function LandscapeScore(nav: Nav) {
         <div className="ls-util">
           <SyncChip />
           <ScratchButton />
+          <UndoButton className="btn sm icon ls-undo" compact what={lastEntry} onUndo={() => void actions.undoLast()} />
           <button className="btn sm icon" aria-label="Share and export" onClick={nav.onShare}>⤴</button>
           {nav.toggleMode && (
             <div className="seg ls-mode" role="radiogroup" aria-label="Mode">
@@ -158,6 +167,7 @@ export function LandscapeScore(nav: Nav) {
               <button aria-checked="false" role="radio" onClick={nav.toggleMode}>View</button>
             </div>
           )}
+          <button className="btn sm icon" aria-label="Game settings" onClick={nav.onSettings}>⚙</button>
         </div>
       </header>
       {pens.length > 0 && <div className="pens ls-pens">{pens.map((p) => { const num = (id?: string) => pLabel(game, id, true); return (
@@ -165,7 +175,7 @@ export function LandscapeScore(nav: Nav) {
       <div className="ls-main">
         {col('home')}
         <section className="ls-mid">
-          {view === 'feed' && <FeedFilter value={filter} onChange={setFilter} />}
+          {view === 'feed' && <div className="rink-bar ls-feedbar"><div className="rink-bar-l">{viewSeg}<FeedFilter value={filter} onChange={setFilter} inline /></div></div>}
           {view === 'feed' ? (
             <div className="ls-feed">
               {feed.length === 0 && <div className="muted" style={{ padding: 12 }}>{d.events.length ? 'No events match the filter.' : 'Nothing recorded yet.'}</div>}
@@ -176,7 +186,7 @@ export function LandscapeScore(nav: Nav) {
                   <LocPin e={e} />
                 </button>); })}
             </div>
-          ) : <MapView filter={filter} onFilter={setFilter} onTap={(x, y) => setFlow({ kind: 'shot', team: other(defenderAt(game, x)), x, y })}
+          ) : <MapView lead={viewSeg} filter={filter} onFilter={setFilter} onTap={(x, y) => setFlow({ kind: 'shot', team: other(defenderAt(game, x)), x, y })}
             dots={stopped ? { selected: foDot, onPick: (id) => setFoDot(foDot === id ? undefined : id) } : undefined} />}
           {!c.running && c.remaining <= 0 && (
             <div className="ls-whistle ls-inter" role="group" aria-label="End of period">
@@ -190,12 +200,7 @@ export function LandscapeScore(nav: Nav) {
           )}
           {stopped && <WhistleBar dot={foDot} setDot={setFoDot} rinkShown={view === 'rink'}
             onMore={(x, y) => setFlow({ kind: 'faceoff', team: 'home', x, y })} />}
-          <div className="ls-tools">
-            <UndoButton className="btn sm" what={lastEntry} onUndo={() => void actions.undoLast()} />
-            <button className="btn sm" onClick={() => setView(view === 'feed' ? 'rink' : 'feed')}>{view === 'feed' ? <><RinkIcon /> Rink</> : '📋 Feed'}</button>
-            <VoiceButton onOpenAction={open} />
-            <button className="btn sm" onClick={nav.onSettings}>⚙ Game settings</button>
-          </div>
+          <VoiceTool onOpenAction={open} />
         </section>
         {col('away')}
       </div>
@@ -206,6 +211,13 @@ export function LandscapeScore(nav: Nav) {
       {penId && <PenaltySheet id={penId} onClose={() => setPenId(null)} onEdit={() => { const e = d.events.find((x) => x.id === penId); setPenId(null); if (e) editEvent(e); }} />}
     </div>
   );
+}
+
+/** The voice button: only present once it has been switched on in Game settings. */
+function VoiceTool({ onOpenAction }: { onOpenAction: (i: ActionInit) => void }) {
+  const [on] = useVoiceEnabled();
+  if (!on) return null;
+  return <div className="ls-voice"><VoiceButton onOpenAction={onOpenAction} /></div>;
 }
 
 /** Whether everything recorded on this device has reached the server: the scorer should never have to wonder. */
@@ -235,11 +247,9 @@ function GoalHow({ goal }: { goal: GoalRec }) {
   useEffect(() => saveNote, []);
   return (
     <div className="ls-how">
-      <div className="ls-how-head">
-        <span className="small"><i className={`dot ${goal.d.team}`} style={{ display: 'inline-block', marginRight: 6 }} />Goal {goal.d.scorer ? pLabel(game, goal.d.scorer, true) : sideName(game, goal.d.team)} — how did it happen?</span>
-        {!noteOpen && <button className="btn sm ghost" onClick={() => setNoteOpen(true)}>＋ Note</button>}
-      </div>
+      <span className="small ls-how-t"><i className={`dot ${goal.d.team}`} style={{ display: 'inline-block', marginRight: 6 }} />Goal {goal.d.scorer ? pLabel(game, goal.d.scorer, true) : sideName(game, goal.d.team)}<span className="ls-how-q"> — how?</span></span>
       <TagPicker value={goal.d.tags ?? []} onChange={(v) => void actions.edit(goal.ev.id, { tags: v.length ? v : null })} />
+      {!noteOpen && <button className="btn sm ghost ls-how-note" onClick={() => setNoteOpen(true)}>＋ Note</button>}
       {noteOpen && <input className="lf-note" autoFocus={!goal.d.notes} placeholder="What happened? (saved when you leave the box)" aria-label="Goal note" value={note}
         onChange={(e) => setNote(e.target.value)} onBlur={saveNote} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />}
     </div>
@@ -321,7 +331,7 @@ function WhistleBar({ dot, setDot, rinkShown, onMore }: { dot?: string; setDot: 
       <div className="ls-whistle-info">
         <span>⚪ <b>{dt ? dt.label : rinkShown ? 'Tap a dot' : 'Dot not set'}</b></span>
         <span className="muted">{who('home')} vs {who('away')}</span>
-        <button className="btn sm ghost" onClick={() => onMore(dt?.x, dt?.y)}>Change takers…</button>
+        <button className="btn sm ghost" aria-label="Change takers" onClick={() => onMore(dt?.x, dt?.y)}><span className="t-long">Change takers…</span><span className="t-short">Takers…</span></button>
       </div>
       <div className="ls-whistle-win">
         {(['home', 'away'] as Side[]).map((s) => (
@@ -436,7 +446,7 @@ function MiniMap({ markers, zoom, onMove }: { markers: Marker[]; zoom: { x: numb
   );
 }
 
-function MapView({ filter, onFilter, onTap, dots }: { filter: Filter; onFilter: (f: Filter) => void; onTap?: (x: number, y: number) => void; dots?: { selected?: string; onPick: (id: string) => void } }) {
+function MapView({ lead, filter, onFilter, onTap, dots }: { lead?: React.ReactNode; filter: Filter; onFilter: (f: Filter) => void; onTap?: (x: number, y: number) => void; dots?: { selected?: string; onPick: (id: string) => void } }) {
   const base = useMarkers();
   const { game, d } = useGame();
   const c = useClock();
@@ -457,43 +467,72 @@ function MapView({ filter, onFilter, onTap, dots }: { filter: Filter; onFilter: 
   // entry mode (default): every tap records a shot, even on top of an existing marker. View mode: taps inspect markers.
   const [mode, setMode] = useState<'add' | 'view'>('add');
   const adding = !!onTap && mode === 'add';
+  // pinch can leave the level between steps: move to the next step up or down from wherever it is
   const step = (dir: 1 | -1) => setZoom((z) => {
-    const i = z ? ZOOM_STEPS.indexOf(z.level) + dir : 0;
-    return i < 0 ? null : { x: z?.x ?? 100, y: z?.y ?? 42.5, level: ZOOM_STEPS[Math.min(i, ZOOM_STEPS.length - 1)] };
+    if (!z) return { x: 100, y: 42.5, level: ZOOM_STEPS[0] };
+    const next = dir > 0 ? ZOOM_STEPS.find((l) => l > z.level + 0.01) : [...ZOOM_STEPS].reverse().find((l) => l < z.level - 0.01);
+    return next ? { ...z, level: next } : dir > 0 ? z : null;
   });
+  // controls only appear when they have something to do
+  const otherPeriods = d.events.some((e) => (e.type === 'goal' || e.type === 'shot') && e.period !== c.period);
+  const showScope = otherPeriods && filter.period === 'all';
+  const hasMarkers = base.length > 0;
+  const [help, setHelp] = useState(false);
+  const viewing = !!onTap && mode === 'view';
+  const zoomIn = () => setZoom({ x: 100, y: 42.5, level: ZOOM_STEPS[0] });
   return (
-    <div className="ls-feed" style={{ display: 'grid', placeItems: 'center' }}>
+    <div className="ls-feed ls-map">
       <div className="rink-bar">
         <div className="rink-bar-l">
+          {lead}
           <FeedFilter value={filter} onChange={onFilter} inline />
-          <div className="seg">
-            <button className={scoped ? 'on' : ''} disabled={filter.period !== 'all'} onClick={() => setAllPeriods(false)}>{periodName(c.period, game.rules)}</button>
-            <button className={!scoped ? 'on' : ''} onClick={() => setAllPeriods(true)}>All periods</button>
-          </div>
+          {showScope && <div className="seg ls-scope" aria-label="Periods shown">
+            <button className={scoped ? 'on' : ''} onClick={() => setAllPeriods(false)}>{periodName(c.period, game.rules)}</button>
+            <button className={!scoped ? 'on' : ''} aria-label="All periods" onClick={() => setAllPeriods(true)}>All<span className="lbl"> periods</span></button>
+          </div>}
         </div>
         <div className="rink-bar-r">
-          {onTap && <div className="seg" aria-label="Rink tap mode">
-            <button className={mode === 'add' ? 'on' : ''} aria-pressed={mode === 'add'} onClick={() => setMode('add')}>＋ Add</button>
-            <button className={mode === 'view' ? 'on' : ''} aria-pressed={mode === 'view'} onClick={() => setMode('view')}>👁 View</button>
-          </div>}
-          {zoom && !coarse && <div className="seg rink-zoom" aria-label="Magnification">
-            <button aria-label="Less magnification" onClick={() => step(-1)}>−</button>
-            <span className="lvl">{zoom.level}×</span>
-            <button aria-label="More magnification" disabled={zoom.level === ZOOM_STEPS[ZOOM_STEPS.length - 1]} onClick={() => step(1)}>+</button>
-          </div>}
-          {(!coarse || zoom) && <button className="rink-ico" aria-label={zoom ? 'Zoom out' : 'Zoom in'} onClick={() => setZoom(zoom ? null : { x: 100, y: 42.5, level: ZOOM_STEPS[0] })}>
-            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" strokeWidth="2" /><path d={zoom ? 'M7 10h6M15 15l5 5' : 'M7 10h6M10 7v6M15 15l5 5'} stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+          {onTap && (hasMarkers || viewing) && (
+            <button className={`rink-ico wide ${viewing ? 'on' : ''}`} aria-pressed={viewing} aria-label={viewing ? 'Inspecting markers: tap to go back to recording shots' : 'Inspect markers instead of recording shots'}
+              title={viewing ? 'Back to recording shots' : 'Inspect markers'} onClick={() => setMode(viewing ? 'add' : 'view')}>
+              👁{viewing && <span className="rink-ico-t">Viewing</span>}
+            </button>
+          )}
+          {!coarse && !zoom && <button className="rink-ico" aria-label="Zoom in" title="Zoom in" onClick={zoomIn}>
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M7 10h6M10 7v6M15 15l5 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
           </button>}
+          <button className={`rink-ico ${help ? 'on' : ''}`} aria-label="Help" aria-expanded={help} onClick={() => setHelp(!help)}>?</button>
         </div>
       </div>
       <div className="rink-stage" ref={stage} style={coarse ? { touchAction: 'none' } : undefined}>
-        <Rink vertical={false} markers={markers} maxVh={50} legend leftTeam={leftTeam} leftLabel={leftLabel} rightLabel={rightLabel}
+        <Rink vertical={false} markers={markers} maxVh={50} fill legend legendTeams={false} leftTeam={leftTeam} leftLabel={leftLabel} rightLabel={rightLabel}
           tipFor={(id) => <MarkerTip id={id} />} onTipDetails={setInfo} onTap={adding || !onTap ? onTap : undefined} markersInteractive={!adding} dots={dots}
           zoom={zoom} onLongPress={(x, y) => setZoom((z) => ({ x, y, level: z?.level ?? ZOOM_STEPS[1] }))}
           highlight={highlight} onHighlight={setHighlight} />
         {zoom && !coarse && <MiniMap markers={markers} zoom={zoom} onMove={(x, y) => setZoom({ ...zoom, x, y })} />}
+        {zoom && (
+          <div className="rink-zoombar" role="group" aria-label="Zoomed in">
+            {!coarse && <>
+              <button aria-label="Less magnification" onClick={() => step(-1)}>−</button>
+              <span className="lvl">{zoom.level.toFixed(zoom.level % 1 ? 1 : 0)}×</span>
+              <button aria-label="More magnification" disabled={zoom.level >= ZOOM_STEPS[ZOOM_STEPS.length - 1]} onClick={() => step(1)}>+</button>
+            </>}
+            <button className="out" onClick={() => setZoom(null)}>⤢ Zoom out</button>
+          </div>
+        )}
+        {help && (
+          <div className="rink-help" role="dialog" aria-label="Rink help">
+            <button className="btn sm ghost rink-help-x" aria-label="Close help" onClick={() => setHelp(false)}>✕</button>
+            <ul>
+              {onTap && <li>{adding ? <><b>Tap</b> the ice to record a shot or goal from that spot (even on top of another marker).</> : <><b>Tap</b> a marker to see its details. Switch off the 👁 button to record again.</>}</li>}
+              <li><b>Hold</b> a marker to see its details.</li>
+              <li>{coarse ? <><b>Pinch</b> to zoom, drag with two fingers to move around.</> : <><b>Hold</b> bare ice (or use 🔍) to zoom in.</>} {zoom ? 'Tap “Zoom out” to see the whole rink again.' : ''}</li>
+              <li>Tap an item in the key to highlight it.</li>
+              <li><b>{leftTeam === 'away' ? 'Away' : 'Home'}</b> defends the left end{leftLabel ? <> ({leftLabel})</> : null}.</li>
+            </ul>
+          </div>
+        )}
       </div>
-      <div className="muted small">{onTap ? (adding ? 'Tap anywhere to record a shot or goal (even on top of another) · hold a marker to view it · ' : 'Tap a marker to view it · switch to Add to record · ') : ''}{coarse ? 'pinch to zoom' : zoom ? 'press and hold to re-centre' : 'press and hold to zoom'}</div>
       {info && <MarkerInfo id={info} onClose={() => setInfo(null)} />}
     </div>
   );

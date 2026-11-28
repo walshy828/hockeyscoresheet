@@ -44,6 +44,10 @@ interface Props {
   onHighlight?: (kinds: Set<Marker['kind']>) => void;
   /** show a key of marker shapes (with counts) under the ice */
   legend?: boolean;
+  /** size to the space the parent gives it (parent needs a definite height) instead of a vh cap */
+  fill?: boolean;
+  /** the legend's Home/Away and left-end chips (default on) */
+  legendTeams?: boolean;
   /** win/loss record per faceoff dot id: paints each dot green-to-red by win rate (use with the horizontal rink) */
   dotStats?: Record<string, { w: number; l: number }>;
 }
@@ -92,7 +96,7 @@ const KEY: { shape: Marker['kind']; label: string }[] = [
   { shape: 'block', label: 'Blocked' },
 ];
 
-function Legend({ markers, leftTeam, highlight, onHighlight }: { markers: Marker[]; leftTeam?: Side; highlight?: ReadonlySet<Marker['kind']>; onHighlight?: (kinds: Set<Marker['kind']>) => void }) {
+function Legend({ teams = true, markers, leftTeam, highlight, onHighlight }: { teams?: boolean; markers: Marker[]; leftTeam?: Side; highlight?: ReadonlySet<Marker['kind']>; onHighlight?: (kinds: Set<Marker['kind']>) => void }) {
   const toggle = (k: Marker['kind']) => {
     const next = new Set(highlight);
     if (!next.delete(k)) next.add(k);
@@ -110,9 +114,9 @@ function Legend({ markers, leftTeam, highlight, onHighlight }: { markers: Marker
           </span>
         );
       })}
-      <span className="rl"><i className="dot home" />Home<i className="dot away" />Away</span>
+      {teams && <span className="rl team"><i className="dot home" />Home<i className="dot away" />Away</span>}
       {highlight?.size ? <button type="button" className="rl clear" onClick={() => onHighlight!(new Set())}>✕ Clear</button> : null}
-      {leftTeam && <span className="rl dim">{leftTeam === 'home' ? 'Home' : 'Away'} on left</span>}
+      {teams && leftTeam && <span className="rl dim">{leftTeam === 'home' ? 'Home' : 'Away'} on left</span>}
     </div>
   );
 }
@@ -120,7 +124,7 @@ function Legend({ markers, leftTeam, highlight, onHighlight }: { markers: Marker
 /** shrink long team names to fit within an end zone */
 const nameSize = (n: string) => Math.max(4, Math.min(9, 80 / (n.length * 0.9)));
 
-export function Rink({ markers = [], pending, onTap, onMarker, vertical, heat, maxVh = 48, leftLabel, rightLabel, leftTeam, perspective, selectedId, dots, zoom, legend, onLongPress, markersInteractive = true, highlight, onHighlight, tipFor, onTipDetails, dotStats }: Props) {
+export function Rink({ markers = [], pending, onTap, onMarker, vertical, heat, maxVh = 48, leftLabel, rightLabel, leftTeam, perspective, selectedId, dots, zoom, legend, legendTeams = true, fill, onLongPress, markersInteractive = true, highlight, onHighlight, tipFor, onTipDetails, dotStats }: Props) {
   const g = useRef<SVGGElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const uid = useId().replace(/:/g, '');
@@ -218,14 +222,14 @@ export function Rink({ markers = [], pending, onTap, onMarker, vertical, heat, m
   const zt = zoom ? ` scale(${s}) translate(${-zx} ${-zy})` : '';
   // the viewBox leaves a margin around the ice for the boards
   const vb = vertical ? `${-PAD} ${-PAD} ${RINK_H + 2 * PAD} ${RINK_W + 2 * PAD}` : `${-PAD} ${-PAD} ${RINK_W + 2 * PAD} ${RINK_H + 2 * PAD}`;
-  const style = vertical ? { height: `min(${maxVh}vh, 150vw)`, width: 'auto' } : { width: '100%', maxHeight: `${maxVh}vh` };
+  const style = vertical ? { height: `min(${maxVh}vh, 150vw)`, width: 'auto' } : fill ? { width: '100%', flex: '1 1 0', minHeight: 0 } : { width: '100%', maxHeight: `${maxVh}vh` };
   const lc = leftTeam === 'away' ? 'mk-away' : 'mk-home';
   const rc = leftTeam === 'away' ? 'mk-home' : 'mk-away';
   const cy = RINK_H / 2;
   const stackAt = tip ? groups.find((gr) => gr.rep.id === tip.id)?.members : undefined;
 
   return (
-    <div ref={wrap} className={`rinkwrap ${legend ? 'withkey' : ''}`} style={{ position: 'relative' }}>
+    <div ref={wrap} className={`rinkwrap ${legend ? 'withkey' : ''} ${fill ? 'fill' : ''}`} style={{ position: 'relative' }}>
       <svg ref={svg} viewBox={vb} style={onLongPress ? { ...style, WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none', touchAction: 'manipulation' } : style} onClick={tap} onPointerDown={down} onPointerMove={move} onPointerUp={cancelPress} onPointerCancel={cancelPress} onPointerLeave={cancelPress} onContextMenu={(e) => { if (onLongPress) e.preventDefault(); }} role="img" aria-label="Hockey rink. Tap to mark a location." preserveAspectRatio="xMidYMid meet">
         <defs>
           <clipPath id={`${uid}c`}><rect x="0" y="0" width={RINK_W} height={RINK_H} rx="28" /></clipPath>
@@ -395,7 +399,7 @@ export function Rink({ markers = [], pending, onTap, onMarker, vertical, heat, m
           )}
         </div>
       )}
-      {legend && <Legend markers={markers} leftTeam={leftTeam} highlight={highlight} onHighlight={onHighlight} />}
+      {legend && <Legend teams={legendTeams} markers={markers} leftTeam={leftTeam} highlight={highlight} onHighlight={onHighlight} />}
     </div>
   );
 }

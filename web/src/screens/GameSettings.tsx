@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useGame } from '../ctx.ts';
 import { useClock } from '../components/Clock.tsx';
-import { VoiceNoteButton } from '../components/Voice.tsx';
+import { VoiceNoteButton, useVoiceEnabled, voiceSupported } from '../components/Voice.tsx';
 import { Sheet, toast } from '../components/ui.tsx';
 import { sideName } from '../describe.ts';
 import { periodName } from '../../../shared/src/rules.ts';
@@ -16,10 +16,12 @@ interface Props {
   onEdit: () => void;
   /** called after the game is ended, to drop into the read-only view */
   onEnded?: () => void;
+  /** switch to the read-only View mode */
+  onView?: () => void;
 }
 
 /** Full-page game settings: everything that isn't a live scoring tap. */
-export function GameSettings({ onClose, onShare, onGames, onEdit, onEnded }: Props) {
+export function GameSettings({ onClose, onShare, onGames, onEdit, onEnded, onView }: Props) {
   const { game, actions, saveGame } = useGame();
   const c = useClock();
   const { landscape } = useScoreLayout();
@@ -27,6 +29,7 @@ export function GameSettings({ onClose, onShare, onGames, onEdit, onEnded }: Pro
   const [note, setNote] = useState('');
   const [confirmEnd, setConfirmEnd] = useState(false);
   const display = usePlayerDisplay();
+  const [voiceOn, setVoiceOn] = useVoiceEnabled();
   const final = game.status === 'final';
 
   const end = async () => {
@@ -50,6 +53,7 @@ export function GameSettings({ onClose, onShare, onGames, onEdit, onEnded }: Pro
               <button className="btn" onClick={() => setPage('lines')}>👥 Lines &amp; on-ice</button>
               <button className="btn" onClick={onEdit}>Edit game details &amp; rules</button>
               <button className="btn" onClick={onShare}>Share / export / email</button>
+              {onView && <button className="btn" onClick={onView}>👁 View mode (read-only)</button>}
               <button className="btn" onClick={onGames}>All games</button>
             </div>
 
@@ -66,7 +70,12 @@ export function GameSettings({ onClose, onShare, onGames, onEdit, onEnded }: Pro
             </div>
 
             <div className="card col">
-              <h3>Layout</h3>
+              <h3>Scoring screen</h3>
+              <label className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
+                <input type="checkbox" style={{ width: 24, minHeight: 24, marginTop: 2 }} checked={voiceOn} onChange={(e) => setVoiceOn(e.target.checked)} />
+                <span><b>Voice commands</b><span className="muted small" style={{ display: 'block' }}>Adds a 🎤 button to the scoring screen. Off by default: a loud rink makes it unreliable.{voiceSupported ? '' : ' (Not supported in this browser.)'}</span></span>
+              </label>
+              <h3 style={{ marginTop: 6 }}>Layout</h3>
               <button className="btn" onClick={() => { setScoreLayout(landscape ? 'classic' : 'landscape'); onClose(); }}>
                 {landscape ? 'Switch to portrait (classic) layout' : '↔ Switch to landscape layout'}
               </button>

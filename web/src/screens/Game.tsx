@@ -137,6 +137,7 @@ export function GameScreen({ game, events, canEdit, anchor, saveGame, toggleMode
           onGames={() => nav('/')}
           onEdit={() => nav(`/game/${game.id}/edit`)}
           onEnded={toggleMode}
+          onView={toggleMode}
         />
       )}
       {goalieSide && <GoalieSheet side={goalieSide} onClose={() => setGoalieSide(null)} />}

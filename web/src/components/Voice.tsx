@@ -76,6 +76,11 @@ function ListeningOverlay({ heard, onDone, onCancel }: { heard: string; onDone: 
 }
 
 /** Push-to-talk command button + confirm sheet. */
+/** Voice commands are off by default (rinks are loud); turned on from Game settings. */
+export function useVoiceEnabled(): [boolean, (v: boolean) => void] {
+  return useLocalSetting<boolean>('voiceOn', false);
+}
+
 export function VoiceButton({ onOpenAction }: { onOpenAction: (init: { kind: 'penalty'; team: Side; player?: string }) => void }) {
   const { game, d, actions } = useGame();
   const [lang] = useLocalSetting('voiceLang', 'en-US');
@@ -84,6 +89,7 @@ export function VoiceButton({ onOpenAction }: { onOpenAction: (init: { kind: 'pe
   const cancelled = useRef(false);
   const [result, setResult] = useState<{ text: string; cmd: VoiceCommand | null } | null>(null);
   const stopRef = useRef<() => void>(() => {});
+  const [enabled] = useVoiceEnabled();
 
   const start = () => {
     if (!SR) { toast('Voice input is not supported in this browser'); return; }
@@ -100,6 +106,7 @@ export function VoiceButton({ onOpenAction }: { onOpenAction: (init: { kind: 'pe
       .finally(() => setListening(false));
   };
 
+  if (!enabled) return null;
   return (
     <>
       <button className={`btn grow ${listening ? 'primary' : ''}`} onClick={start} aria-label="Voice command" aria-pressed={listening}>{listening ? '● Listening…' : '🎤 Voice'}</button>
