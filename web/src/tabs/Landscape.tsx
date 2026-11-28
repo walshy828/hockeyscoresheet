@@ -9,7 +9,7 @@ import { Rink, RINK_H, RINK_W, type Marker } from '../components/Rink.tsx';
 import type { ActionInit } from '../components/ActionSheet.tsx';
 import { GoalieSheet, goalieLabel } from '../components/GoalieSheet.tsx';
 import { VoiceButton } from '../components/Voice.tsx';
-import { PlayerChip, Sheet, TeamName, UndoButton, sortPlayers, toast } from '../components/ui.tsx';
+import { PlayerChip, Sheet, TeamName, UndoButton, sortPlayers, toast, useLongPress } from '../components/ui.tsx';
 import { describe, pLabel, penaltyResult, sideName } from '../describe.ts';
 import { teamVars, useIsDark, useLocalSetting } from '../theme.ts';
 import { ScratchButton } from '../components/ScratchPad.tsx';
@@ -19,7 +19,7 @@ import { LINE_KINDS, isForward, isSkater, lineSetFor, planSwap, unitSize, type L
 import { FaceoffFlow } from '../components/FaceoffFlow.tsx';
 import { MarkerInfo, MarkerTip } from '../components/MarkerInfo.tsx';
 import { FeedFilter, NO_FILTER, matches, type Filter } from '../components/FeedFilter.tsx';
-import { InfractionPicker } from '../components/InfractionPicker.tsx';
+import { InfractionPicker, rememberInfraction } from '../components/InfractionPicker.tsx';
 import { PenaltySheet } from '../components/PenaltySheet.tsx';
 import { WhenField } from '../components/WhenField.tsx';
 import type { ClockTime } from '../actions.ts';
@@ -27,6 +27,7 @@ import { useMarkers } from './Score.tsx';
 import { useUnits } from '../units.ts';
 import { GOAL_TAGS } from '../../../shared/src/tags.ts';
 import { IntermissionSheet } from '../components/Intermission.tsx';
+import { useSyncStatus } from '../sync.ts';
 
 const other = (s: Side): Side => (s === 'home' ? 'away' : 'home');
 const STRENGTHS: Strength[] = ['EV', 'PP', 'SH', 'EN', 'PS'];
@@ -109,18 +110,34 @@ export function LandscapeScore(nav: Nav) {
     return Math.max(0, ...[...latest.values()].map((st) => d.nowElapsed - st));
   };
 
+  const penCount = (s: Side) => d.penalties.filter((p) => p.d.team === s).length;
   const col = (s: Side) => (
     <div className={`ls-col ${s}`}>
-      <button className="ls-btn shot" onClick={() => setFlow({ kind: 'shot', team: s })}>SHOT</button>
-      <button className="ls-btn goal" onClick={() => setFlow({ kind: 'shot', team: s, result: 'goal' })}>GOAL</button>
-      <button className="ls-btn pen" onClick={() => setFlow({ kind: 'penalty', team: s })}>PENALTY</button>
-      <button className="ls-btn ice" onClick={() => setFlow({ kind: 'ice', team: s })}>ON ICE<small className="ls-ice">{onIceNums(s).length ? onIceNums(s) : 'none set'}</small>{shiftTime(s) !== null && <small className="ls-shift">⏱ {fmtToi(shiftTime(s)!)}</small>}</button>
-      <LineQuick team={s} />
+      <div className="ls-colhead"><i className={`dot ${s}`} /><span>{sideName(game, s)}</span></div>
+      <button className="ls-btn shot" onClick={() => setFlow({ kind: 'shot', team: s })}>SHOT<small>{sog(s)} on goal</small></button>
+      <div className="ls-pair">
+        <button className="ls-btn goal" onClick={() => setFlow({ kind: 'shot', team: s, result: 'goal' })}>GOAL<small>{d.score[s]} scored</small></button>
+        <button className="ls-btn pen" aria-label="Penalty" onClick={() => setFlow({ kind: 'penalty', team: s })}><span className="long">PENALTY</span><span className="short" aria-hidden="true">PEN</span><small>{penCount(s) > 0 ? `${penCount(s)} called` : ' '}</small></button>
+      </div>
+      <button className="ls-btn ice" aria-label="On the ice: change players" onClick={() => setFlow({ kind: 'ice', team: s })}>
+        <small className="ls-ice">{onIceNums(s).length ? onIceNums(s) : 'Who is on?'}</small>
+        <small className="ls-shift">ON ICE{shiftTime(s) !== null && <> · ⏱ {fmtToi(shiftTime(s)!)}</>}</small>
+      </button>
+      <LineGrid team={s} onAdjust={() => setFlow({ kind: 'ice', team: s })} />
       {s === 'home'
         ? <button className="ls-btn foff" onClick={() => setFlow({ kind: 'faceoff', team: 'home' })}>FACEOFF</button>
         : <button className={`ls-btn clk ${c.running ? 'stop' : 'go'}`} onClick={() => void actions.toggleClock()}>{c.running ? 'STOP CLOCK' : 'START CLOCK'}</button>}
     </div>
   );
+
+  /** what Undo would take back, so the second tap is never a surprise */
+  const lastEntry = (() => {
+    const e = d.events.filter((x) => x.type !== 'clock').sort((a, b) => b.wall - a.wall)[0];
+    if (!e) return undefined;
+    if (e.type === 'shift') return 'line change';
+    const t = describe(game, e).title;
+    return t.length > 26 ? t.slice(0, 25) + '…' : t;
+  })();
 
   return (
     <div className={`ls ${filter.team === 'all' ? '' : 'team-tint'}`} style={vars}>
@@ -132,6 +149,7 @@ export function LandscapeScore(nav: Nav) {
         <div className="ls-score away">{d.score.away}</div>
         <div className="ls-team away"><TeamName color={game.away.color}>{sideName(game, 'away')}</TeamName><small>SOG {sog('away')}</small></div>
         <div className="ls-util">
+          <SyncChip />
           <ScratchButton />
           <button className="btn sm icon" aria-label="Share and export" onClick={nav.onShare}>⤴</button>
           {nav.toggleMode && (
@@ -173,7 +191,7 @@ export function LandscapeScore(nav: Nav) {
           {stopped && <WhistleBar dot={foDot} setDot={setFoDot} rinkShown={view === 'rink'}
             onMore={(x, y) => setFlow({ kind: 'faceoff', team: 'home', x, y })} />}
           <div className="ls-tools">
-            <UndoButton className="btn sm" onUndo={() => void actions.undoLast()} />
+            <UndoButton className="btn sm" what={lastEntry} onUndo={() => void actions.undoLast()} />
             <button className="btn sm" onClick={() => setView(view === 'feed' ? 'rink' : 'feed')}>{view === 'feed' ? <><RinkIcon /> Rink</> : '📋 Feed'}</button>
             <VoiceButton onOpenAction={open} />
             <button className="btn sm" onClick={nav.onSettings}>⚙ Game settings</button>
@@ -188,6 +206,16 @@ export function LandscapeScore(nav: Nav) {
       {penId && <PenaltySheet id={penId} onClose={() => setPenId(null)} onEdit={() => { const e = d.events.find((x) => x.id === penId); setPenId(null); if (e) editEvent(e); }} />}
     </div>
   );
+}
+
+/** Whether everything recorded on this device has reached the server: the scorer should never have to wonder. */
+function SyncChip() {
+  const st = useSyncStatus();
+  const cls = !st.online ? 'off' : st.pending ? 'pend' : 'ok';
+  const text = !st.online ? `Offline · ${st.pending} saved here` : st.pending ? `⟳ ${st.pending}` : '✓ Synced';
+  const title = !st.online ? 'No connection — everything is saved on this device and will sync when you are back online'
+    : st.pending ? `${st.pending} change${st.pending === 1 ? '' : 's'} waiting to sync` : 'Everything is saved on the server';
+  return <span className={`syncchip ls-sync ${cls}`} role="status" title={title} aria-label={title}>{text}</span>;
 }
 
 /** Right after a goal (play is stopped anyway): tag how it happened and add a note, saved as you tap. */
@@ -230,21 +258,40 @@ function TagPicker({ value, onChange }: { value: string[]; onChange: (v: string[
   );
 }
 
-/** One tap puts the next saved line out: forward line and D pair, or the PP / PK unit when a penalty is on. */
-function LineQuick({ team }: { team: Side }) {
+/**
+ * Every saved line is its own button, so any change is one tap in any order (F1, F2, F1, F3 …).
+ * Filled = on the ice now · dashed = the line that normally follows · hold = open the player swap screen.
+ * While a penalty is on, the power-play / penalty-kill units appear on top.
+ */
+function LineGrid({ team, onAdjust }: { team: Side; onAdjust: () => void }) {
   const u = useUnits(team);
-  // a team with no saved PP / PK unit keeps changing forwards and D
-  const kinds: LineKind[] = u.hint && u.nextUnit(u.hint) !== null ? [u.hint] : ['F', 'D'];
-  const btns = kinds.flatMap((k) => { const i = u.nextUnit(k); return i === null ? [] : [{ k, i }]; });
-  if (!btns.length) return null;
+  const special = u.hint && u.saved(u.hint).length ? u.hint : null;
+  const kinds: LineKind[] = special ? [special, 'F', 'D'] : ['F', 'D'];
+  const rows = kinds.filter((k) => u.saved(k).length);
+  if (!rows.length) return <div className="ls-lines"><button className="ls-line-empty" onClick={onAdjust}>＋ Set lines</button></div>;
   return (
-    <div className="ls-lines" role="group" aria-label="Next line">
-      {btns.map(({ k, i }) => (
-        <button key={k} className={`ls-line ${u.hint === k ? 'hint' : ''}`} aria-label={`Put ${k}${i + 1} on`} onClick={() => void u.applyUnit(k, i)}>
-          <b>{k}{i + 1} ▸</b><small>{u.target(k, i).map(u.num).join('·')}</small>
-        </button>
-      ))}
+    <div className="ls-lines" role="group" aria-label="Lines">
+      {rows.map((k) => {
+        const next = u.nextUnit(k);
+        return (
+          <div key={k} className={`ls-linerow ${u.hint === k ? 'hint' : ''}`}>
+            <span className="ls-lk" aria-hidden="true">{k}</span>
+            {u.saved(k).map((i) => <LineButton key={i} u={u} kind={k} i={i} next={next === i} onHold={onAdjust} />)}
+          </div>
+        );
+      })}
     </div>
+  );
+}
+
+function LineButton({ u, kind, i, next, onHold }: { u: ReturnType<typeof useUnits>; kind: LineKind; i: number; next: boolean; onHold: () => void }) {
+  const h = useLongPress(() => void u.applyUnit(kind, i), onHold);
+  const on = u.unitOn(kind, i);
+  const nums = u.target(kind, i).map(u.num).join('·');
+  return (
+    <button className={`ls-line ${on ? 'on' : ''} ${next ? 'next' : ''}`} {...h} aria-pressed={on} aria-label={`${kind}${i + 1}${nums ? ` (${nums})` : ''}: tap to put on the ice, hold to adjust players`}>
+      {kind}{i + 1}<small>{nums}</small>
+    </button>
   );
 }
 
@@ -456,7 +503,7 @@ function FlowHead({ team, setTeam, onClose, onDone, canDone, label, onDelete }: 
   }, [confirmDel]);
   return (
     <div className="lf-head" style={onDelete ? { gridTemplateColumns: 'auto 1fr auto' } : undefined}>
-      <button className="btn danger" onClick={onClose}>Cancel</button>
+      <button className="btn" onClick={onClose}>Cancel</button>
       <div className="seg lf-team" role="radiogroup" aria-label="Team">
         {(['home', 'away'] as Side[]).map((s) => <button key={s} className={`${s} ${team === s ? 'on' : ''}`} onClick={() => setTeam(s)}>{sideName(game, s)}</button>)}
       </div>
@@ -659,6 +706,7 @@ function PenaltyFlow({ init, onClose }: { init: Flow; onClose: () => void }) {
         noPP: noPower ? true : null,
       }, at?.period, at?.clock);
     } else {
+      rememberInfraction(type!.code);
       await actions.penalty({
         team, player, code: type!.code, label: type!.label, minutes, category: cat,
         ...(servedBy && servedBy !== player ? { servedBy } : {}),

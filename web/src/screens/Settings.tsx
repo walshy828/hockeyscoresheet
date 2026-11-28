@@ -26,9 +26,10 @@ export function Settings() {
       <div className="col">
         <div className="card col">
           <h3>Appearance</h3>
+          <span className="muted small">Auto follows your device. Light suits a bright rink or daylight; Dark is easier on the eyes in a dim arena.</span>
           <div className="seg" role="radiogroup" aria-label="Theme">
             {(['system', 'light', 'dark'] as ThemePref[]).map((t) => (
-              <button key={t} className={theme === t ? 'on' : ''} onClick={() => setTheme(t)}>{t[0].toUpperCase() + t.slice(1)}</button>
+              <button key={t} className={theme === t ? 'on' : ''} onClick={() => setTheme(t)}>{t === 'system' ? 'Auto' : t[0].toUpperCase() + t.slice(1)}</button>
             ))}
           </div>
           <div className="field"><span>Accent colour</span>

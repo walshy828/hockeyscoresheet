@@ -10,7 +10,7 @@ export function getThemePref(): ThemePref {
 export function applyTheme(pref: ThemePref) {
   const dark = pref === 'dark' || (pref === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#070b16' : '#e8edf8');
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0b0f17' : '#f2f4f8');
 }
 
 /* ---- accent colour: one user-picked hue drives every interactive highlight in both themes ---- */
@@ -83,7 +83,9 @@ export function useLocalSetting<T>(key: string, init: T): [T, (v: T) => void] {
 }
 
 /* ---- team colours: keep them legible on the current theme ---- */
-const BG = { dark: '#060a14', light: '#e6ecf8' };
+const BG = { dark: '#0b0f17', light: '#f2f4f8' };
+/** mid-tone of the ice in each theme: markers must read against this, not the page behind the rink */
+const ICE = { dark: '#223f66', light: '#e4eefa' };
 const contrast = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
 
 export function useIsDark(): boolean {
@@ -100,9 +102,8 @@ export function useIsDark(): boolean {
 const validHex = (c: string) => /^#[0-9a-f]{6}$/i.test(c);
 
 /** The team colour nudged lighter (dark theme) or darker (light theme) until it reads at 3:1 on the page background. */
-export function readableTeam(color: string, dark: boolean): string {
+export function readableTeam(color: string, dark: boolean, bg: string = dark ? BG.dark : BG.light): string {
   if (!validHex(color)) return color;
-  const bg = dark ? BG.dark : BG.light;
   for (let t = 0; t <= 1; t += 0.1) { const c = mix(color, dark ? '#ffffff' : '#000000', t); if (contrast(c, bg) >= 3) return c; }
   return dark ? '#ffffff' : '#000000';
 }
@@ -118,5 +119,20 @@ export function teamNameStyle(color: string, dark: boolean): { color: string; pi
 
 /** CSS vars for a screen/overlay: --home/--away legible, plus --team (raw colour) for tinting the background to one team. */
 export function teamVars(home: string, away: string, dark: boolean, team?: 'home' | 'away'): Record<string, string> {
-  return { '--home': readableTeam(home, dark), '--away': readableTeam(away, dark), ...(team ? { '--team': team === 'home' ? home : away } : {}) };
+  const [h, a] = apart(home, away);
+  const ice = dark ? ICE.dark : ICE.light;
+  return {
+    '--home': readableTeam(h, dark), '--away': readableTeam(a, dark),
+    // shot-map markers are judged against the ice they sit on
+    '--home-m': readableTeam(h, dark, ice), '--away-m': readableTeam(a, dark, ice),
+    ...(team ? { '--team': team === 'home' ? home : away } : {}),
+  };
+}
+
+const dist = (a: string, b: string) => { const [x, y] = [rgb(a), rgb(b)]; return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
+/** Two near-identical team colours would make the shot map unreadable: nudge the away side to a distinct hue for display only. */
+export function apart(home: string, away: string): [string, string] {
+  if (!validHex(home) || !validHex(away) || dist(home, away) >= 90) return [home, away];
+  const alt = ['#1f7ae0', '#e8553d', '#10b981', '#f5a30b'].find((c) => dist(c, home) >= 150) ?? '#1f7ae0';
+  return [home, alt];
 }

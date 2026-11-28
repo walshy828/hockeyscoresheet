@@ -130,7 +130,7 @@ export function Abbr({ code, info }: { code: string; info: string }) {
 }
 
 /* ---------- undo (tap twice to confirm) ---------- */
-export function UndoButton({ onUndo, className = 'btn' }: { onUndo: () => void; className?: string }) {
+export function UndoButton({ onUndo, className = 'btn', what }: { onUndo: () => void; className?: string; what?: string }) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     if (!armed) return;
@@ -139,7 +139,7 @@ export function UndoButton({ onUndo, className = 'btn' }: { onUndo: () => void; 
   }, [armed]);
   return (
     <button className={`${className}${armed ? ' danger' : ''}`} onClick={() => { if (armed) { setArmed(false); onUndo(); } else setArmed(true); }}>
-      {armed ? 'Sure? Confirm' : '↶ Undo'}
+      {armed ? `Undo ${what ?? 'last'}?` : '↶ Undo'}
     </button>
   );
 }
