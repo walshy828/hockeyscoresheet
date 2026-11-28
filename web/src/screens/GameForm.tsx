@@ -9,13 +9,14 @@ import { RosterEditor } from '../components/RosterEditor.tsx';
 import { kvGet } from '../db.ts';
 import { syncRoster } from '../roster.ts';
 import { Confirm, toast } from '../components/ui.tsx';
-import { useMyTeamId } from '../teamsearch.ts';
+import { rosterOf, useMyTeamId } from '../teamsearch.ts';
+import { emptyTeamSeason, saveTeamSeason, useCurrentSeason } from '../seasons.ts';
+import { ColorPair, TeamBadge } from '../components/TeamBadge.tsx';
 import { carryLineSet, emptyLineSet, findPriorLines } from '../../../shared/src/lines.ts';
 
 const localNow = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const randomPin = () => String(Math.floor(1000 + Math.random() * 9000));
 const blank = (name: string, color: string): Roster => ({ name, color, players: [] });
-const copyTeam = (t: Team): Roster => ({ teamId: t.id, name: t.name, color: t.color, color2: t.color2, players: t.players.map((p) => ({ ...p })) });
 
 export function GameForm() {
   const { id } = useParams();
@@ -25,6 +26,14 @@ export function GameForm() {
   const existing = useLiveQuery(() => (id ? db.games.get(id) : undefined), [id]);
   const [g, setG] = useState<Game | null>(null);
   const myId = useMyTeamId();
+  const season = useCurrentSeason();
+  // each season has its own roster for a team: a game uses the one for ITS season
+  const rosterSid = g?.seasonId ?? season?.id;
+  const rosterResult = useLiveQuery(async () => ({ sid: rosterSid, rows: rosterSid ? await db.teamSeasons.where('seasonId').equals(rosterSid).toArray() : [] }), [rosterSid]);
+  // a result for another season (kept by the hook while the new query runs) is not ready
+  const rosterRows = rosterResult && rosterResult.sid === rosterSid && (rosterSid || !season) ? rosterResult.rows : undefined;
+  const rosterOfTeam = (tid: string) => rosterRows?.find((r) => r.teamId === tid)?.players ?? [];
+  const copyTeam = (t: Team) => rosterOf(t, rosterOfTeam(t.id));
   const [pin, setPin] = useState(randomPin);
   const [syncing, setSyncing] = useState<Side | null>(null);
   // per side: reuse the lines saved in that team's most recent earlier game (on by default when one exists)
@@ -40,16 +49,16 @@ export function GameForm() {
     void kvGet('defaultPreset', DEFAULT_PRESET).then((preset) => setG({
       id: uid(), viewToken: token(), date: localNow(), venue: '', level: '', officials: '', scorekeeper: '',
       rules: { ...PRESETS[preset] ?? PRESETS[DEFAULT_PRESET] }, home: blank('Home', '#d6322e'), away: blank('Away', '#2f6df6'),
-      status: 'scheduled', notes: '', created: Date.now(), updated: Date.now(),
+      status: 'scheduled', notes: '', created: Date.now(), updated: Date.now(), season: season?.name, seasonId: season?.id,
     }));
-  }, [editing, existing, g]);
+  }, [editing, existing, g, season?.id]);
 
   // new games start with my team on the home side; the swap button below flips it
   const myTeam = teams.find((t) => t.id === myId);
   useEffect(() => {
-    if (editing || !g || !myTeam || g.home.teamId || g.away.teamId || g.home.players.length) return;
+    if (editing || !g || !myTeam || !rosterRows || g.home.teamId || g.away.teamId || g.home.players.length) return;
     setG({ ...g, home: copyTeam(myTeam) });
-  }, [editing, g, myTeam]);
+  }, [editing, g, myTeam, rosterRows]);
 
   if (!g) return <div className="page muted">Loading…</div>;
   const hasMine = !myId || g.home.teamId === myId || g.away.teamId === myId;
@@ -74,13 +83,14 @@ export function GameForm() {
 
   const saveAsTeam = async (s: Side) => {
     const r = g[s];
-    const t: Team = { id: uid(), name: r.name.trim(), color: r.color, color2: r.color2, players: r.players.map(({ scratched: _s, ...p }) => p), updated: Date.now() };
+    const t: Team = { id: uid(), name: r.name.trim(), color: r.color, color2: r.color2, logo: r.logo, updated: Date.now() };
     await db.teams.put(t);
+    if (g.seasonId) await saveTeamSeason({ ...emptyTeamSeason(g.seasonId, t.id), players: r.players.map(({ scratched: _s, ...p }) => p) });
     setSide(s, { ...r, teamId: t.id });
     toast(`Saved "${t.name}" to My teams`);
   };
 
-  const syncPreview = syncing ? (() => { const t = teams.find((x) => x.id === g[syncing].teamId); return t ? { t, r: syncRoster(g[syncing].players, t.players) } : null; })() : null;
+  const syncPreview = syncing ? (() => { const t = teams.find((x) => x.id === g[syncing].teamId); return t ? { t, r: syncRoster(g[syncing].players, rosterOfTeam(t.id)) } : null; })() : null;
 
   const sideEditor = (s: Side) => {
     const linked = teams.find((t) => t.id === g[s].teamId);
@@ -96,17 +106,15 @@ export function GameForm() {
           {editing && hasEvents && <small className="muted">Scoring has started, so the team can't be swapped. You can still sync its roster.</small>}
         </label>
       )}
+      {linked && rosterRows && rosterOfTeam(linked.id).length === 0 && <div className="banner">{linked.name} has no roster for {g.season ?? 'this season'} yet. Add one on the team’s page (Teams → {linked.name}) and then sync it here.</div>}
       {linked && (
         <button type="button" className="btn" onClick={() => setSyncing(s)}>↻ Sync roster from {linked.name || 'team'}</button>
       )}
       {!g[s].teamId && g[s].name.trim() && (
         <button type="button" className="btn" onClick={() => saveAsTeam(s)}>＋ Save as new team</button>
       )}
-      <div className="row">
-        <label className="field grow"><span>Name</span><input value={g[s].name} onChange={(e) => setSide(s, { ...g[s], name: e.target.value })} /></label>
-        <label className="field" style={{ width: 72 }}><span>Primary</span><input type="color" style={{ padding: 2 }} value={g[s].color} onChange={(e) => setSide(s, { ...g[s], color: e.target.value })} /></label>
-        <label className="field" style={{ width: 72 }}><span>Secondary</span><input type="color" style={{ padding: 2 }} value={g[s].color2 ?? g[s].color} onChange={(e) => setSide(s, { ...g[s], color2: e.target.value })} /></label>
-      </div>
+      <div className="row"><TeamBadge team={g[s]} size={48} /><label className="field grow"><span>Name</span><input value={g[s].name} onChange={(e) => setSide(s, { ...g[s], name: e.target.value })} /></label></div>
+      <ColorPair color={g[s].color} color2={g[s].color2} onChange={(c) => setSide(s, { ...g[s], ...c })} />
       {(() => {
         const prior = priorFor(s);
         if (!prior) return null;
@@ -183,7 +191,7 @@ export function GameForm() {
         <Confirm title={`Sync ${syncPreview.t.name} roster?`} confirm="Sync"
           body={syncPreview.r.added + syncPreview.r.updated === 0 ? 'This game already matches the team roster.' : `${syncPreview.r.added} player(s) added, ${syncPreview.r.updated} updated.${syncPreview.r.kept ? ` ${syncPreview.r.kept} player(s) not on the team roster are kept.` : ''} Players you marked as not playing stay that way. Nothing is removed.`}
           onNo={() => setSyncing(null)}
-          onYes={() => { setSide(syncing, { ...g[syncing], name: syncPreview.t.name, color: syncPreview.t.color, color2: syncPreview.t.color2, players: syncPreview.r.players }); setSyncing(null); }} />
+          onYes={() => { setSide(syncing, { ...g[syncing], name: syncPreview.t.name, color: syncPreview.t.color, color2: syncPreview.t.color2, logo: syncPreview.t.logo, players: syncPreview.r.players }); setSyncing(null); }} />
       )}
     </div>
   );

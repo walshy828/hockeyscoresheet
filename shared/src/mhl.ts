@@ -9,7 +9,9 @@ export const MHL_BASE = 'https://www.myhockeylive.com';
 
 export interface ExtTeamRef { ref: string; name: string; gender: 'Boys' | 'Girls' | '' }
 export interface ExtLeague { id: string; name: string }
-export interface ExtPlayer { number: string; name: string; year: string; pos: Position; gp?: number; g?: number; a?: number; pts?: number; pim?: number }
+export interface ExtPlayer { number: string; name: string; year: string; link?: string; pos: Position; gp?: number; g?: number; a?: number; pts?: number; pim?: number }
+export interface ExtStaff { name: string; role: string; email?: string; phone?: string }
+export interface ExtRecord { gp: number; w: number; l: number; t: number; gf: number; ga: number; label: string }
 export interface ExtTeam {
   provider: 'myhockeylive';
   ref: string;
@@ -17,7 +19,18 @@ export interface ExtTeam {
   season: string;
   url: string;
   players: ExtPlayer[];
+  /** absolute URL of the school's logo, when the page has one */
+  logo?: string;
+  /** team colour from the page header */
+  color?: string;
+  staff: ExtStaff[];
+  /** first record table on the page (overall / division) */
+  record?: ExtRecord;
+  /** every season this program has a page for. MyHockeyLive issues a new team id each season. */
+  seasons: ExtSeasonRef[];
 }
+export interface ExtSeasonRef { season: string; ref: string; active: boolean }
+export interface ExtGame { id: string; when: string; home: ExtTeamRef; away: ExtTeamRef; venue: string; kind: string }
 
 const decode = (s: string) =>
   s.replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
@@ -57,9 +70,63 @@ export function parseTeamPage(html: string, ref: string): ExtTeam {
   for (const row of body.match(/<tr>[\s\S]*?<\/tr>/g) ?? []) {
     const c = [...row.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => decode(m[1]));
     if (c.length < 4 || !c[1]) continue;
-    players.push({ number: c[0], name: c[1], year: c[2], pos: POS[c[3].toUpperCase()] ?? 'F', gp: num(c[4] ?? ''), g: num(c[5] ?? ''), a: num(c[6] ?? ''), pts: num(c[7] ?? ''), pim: num(c[8] ?? '') });
+    const href = /<a href="(\/miaa\/players\/[^"]+)"/.exec(row)?.[1];
+    players.push({ number: c[0], name: c[1], year: c[2], link: href ? MHL_BASE + href : undefined, pos: POS[c[3].toUpperCase()] ?? 'F', gp: num(c[4] ?? ''), g: num(c[5] ?? ''), a: num(c[6] ?? ''), pts: num(c[7] ?? ''), pim: num(c[8] ?? '') });
   }
-  return { provider: 'myhockeylive', ref, name, season, url: teamUrl(ref), players };
+  const logo = /<article class="team full">\s*<img[^>]*class="logo"[^>]*src="([^"]+)"/.exec(html)?.[1];
+  const color = /<header class="team"[^>]*background-color:\s*(#[0-9a-fA-F]{6})/.exec(html)?.[1];
+  const staff: ExtStaff[] = [];
+  const dl = /<dl class="staff">([\s\S]*?)<\/dl>/.exec(html)?.[1] ?? '';
+  for (const part of dl.split(/(?=<dt>)/)) {
+    const n = /<dt>([\s\S]*?)<\/dt>/.exec(part)?.[1];
+    if (!n) continue;
+    const contacts = [...part.matchAll(/<dd class="contact">([\s\S]*?)<\/dd>/g)].map((m) => decode(m[1]));
+    staff.push({
+      name: decode(n), role: decode(/<dd class="position">([\s\S]*?)<\/dd>/.exec(part)?.[1] ?? 'Coach'),
+      email: contacts.find((c) => c.includes('@')), phone: contacts.find((c) => /\d{3}\D*\d{3}\D*\d{4}/.test(c) && !c.includes('@')),
+    });
+  }
+  let record: ExtRecord | undefined;
+  const rec = /<h4>(?:<a[^>]*>)?([^<]*)(?:<\/a>)?<\/h4>\s*<table class="record">[\s\S]*?<tbody>\s*<tr>([\s\S]*?)<\/tr>/.exec(html);
+  if (rec) {
+    const v = [...rec[2].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => Number(decode(m[1])) || 0);
+    if (v.length >= 6) record = { gp: v[0], w: v[1], l: v[2], t: v[3], gf: v[4], ga: v[5], label: decode(rec[1]) };
+  }
+  const seasons: ExtSeasonRef[] = [];
+  const list = /<ul class="seasons">([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? '';
+  for (const m of list.matchAll(/<li class="([^"]*)">\s*<a href="\/miaa\/teams\/(\d+-[a-z0-9-]+)">[\s\S]*?(\d{4}-\d{2})\s*Season/g)) seasons.push({ season: m[3], ref: m[2], active: m[1].includes('active') });
+  return { provider: 'myhockeylive', ref, name, season, url: teamUrl(ref), players, logo, color, staff, record, seasons };
+}
+
+const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+
+/** "Dec.  6, 10:40 AM" in a season like "2026-27" => "2026-12-06T10:40" (months before August belong to the second year). */
+export function mhlWhen(text: string, season: string): string {
+  const m = /([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s*(?:(\d{1,2}):(\d{2})\s*([AP]M))?/i.exec(text);
+  const y1 = Number(season.slice(0, 4)) || new Date().getFullYear();
+  if (!m) return '';
+  const mo = MONTHS[m[1].toLowerCase()];
+  if (!mo) return '';
+  const year = mo >= 8 ? y1 : y1 + 1;
+  let h = m[3] ? Number(m[3]) % 12 : 19;
+  if (m[5]?.toUpperCase() === 'PM') h += 12;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${year}-${pad(mo)}-${pad(Number(m[2]))}T${pad(h)}:${m[4] ?? '00'}`;
+}
+
+/** The schedule table on /miaa/schedules/<ref>. Rows read "A at B" (A visits B). */
+export function parseSchedule(html: string, season: string): ExtGame[] {
+  const out: ExtGame[] = [];
+  for (const row of html.match(/<tr data-game_id="\d+"[\s\S]*?<\/tr>/g) ?? []) {
+    const id = /data-game_id="(\d+)"/.exec(row)![1];
+    const kind = /data-game_record_type="([^"]*)"/.exec(row)?.[1] ?? '';
+    const when = mhlWhen(decode(/<td class="datetime">([\s\S]*?)<\/td>/.exec(row)?.[1] ?? ''), season);
+    const nameCell = /<td class="name">([\s\S]*?)<\/td>/.exec(row)?.[1] ?? '';
+    const links = [...nameCell.matchAll(/<a href="\/miaa\/teams\/(\d+-[a-z0-9-]+)">([^<]+)<\/a>/g)].map((m) => ({ ref: m[1], name: decode(m[2]), gender: '' as const }));
+    if (links.length < 2) continue;
+    out.push({ id, when, away: links[0], home: links[1], venue: decode(/<td class="venue">\s*<abbr[^>]*>([^<]*)</.exec(row)?.[1] ?? ''), kind });
+  }
+  return out;
 }
 
 /* ---------- comparison ---------- */

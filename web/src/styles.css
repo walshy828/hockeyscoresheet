@@ -799,3 +799,115 @@ table.mx { border-collapse: separate; border-spacing: 3px; font-size: 13px; font
 .rink-help { position: absolute; top: 4px; left: 4px; right: 4px; z-index: 8; padding: 10px 40px 10px 14px; border-radius: 18px; background: var(--glass-strong); border: 1px solid var(--glass-edge); box-shadow: var(--shadow); font-size: 13.5px; line-height: 1.35; }
 .rink-help ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .rink-help-x { position: absolute; top: 4px; right: 4px; }
+
+/* ===== teams, seasons, imports ===== */
+.ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.section-h { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 8px 2px 0; }
+.empty { text-align: center; align-items: center; }
+.tbadge { flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--tb-1, var(--surface2)); color: #fff; font-weight: 800; letter-spacing: -.02em; box-shadow: 0 0 0 2px var(--glass), 0 0 0 4px var(--tb-2, transparent); text-shadow: 0 1px 2px rgba(0,0,0,.35); overflow: hidden; margin: 2px; }
+.tbadge.logo { background: color-mix(in srgb, #fff 92%, var(--tb-1)); box-shadow: 0 0 0 2px var(--tb-2, var(--line)), 0 1px 4px rgba(0,0,0,.15); }
+.tbadge img { width: 82%; height: 82%; object-fit: contain; }
+.tbadge.tc-badge { margin: 0 0 2px; }
+.rink-logo-g { opacity: .55; pointer-events: none; }
+.rink-logo-bg { fill: #fff; opacity: .85; }
+.rink-logo { clip-path: circle(50% at 50% 50%) fill-box; }
+:root[data-theme='dark'] .rink-logo-g { opacity: .65; }
+
+.card.teamcard { display: flex; align-items: stretch; padding: 0; overflow: hidden; border-left: 6px solid var(--tc, var(--line)); }
+.card.teamcard.hero { background: linear-gradient(100deg, color-mix(in srgb, var(--tc) 16%, var(--glass)), var(--glass) 70%); }
+.teamcard-main { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 12px 8px 12px 12px; cursor: pointer; }
+.teamcard-main:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.tc-name { display: block; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.teamcard .btn.icon { height: auto; border-radius: 0; width: 52px; }
+.teamhead { border-top: 6px solid var(--tc); background: linear-gradient(180deg, color-mix(in srgb, var(--tc) 9%, var(--glass)), var(--glass) 40%); }
+.logo-btn { all: unset; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.logo-btn:focus-visible { outline: 2px solid var(--accent); border-radius: 12px; }
+.logo-btn .tbadge { width: 84px; height: 84px; }
+.logo-edit { font-size: 12px; font-weight: 700; color: var(--accent); }
+.colorpair { display: flex; flex-direction: column; gap: 10px; }
+.cp-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cp-tile { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--glass-edge); border-radius: 14px; background: var(--glass-2); min-height: 56px; cursor: pointer; }
+.cp-tile:focus-within { outline: 2px solid var(--accent); }
+.cp-tile input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; min-height: 0; }
+.cp-sw { width: 34px; height: 34px; border-radius: 10px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.2); flex: none; }
+.cp-tile b { display: block; font-size: 14px; } .cp-tile small { color: var(--muted); font-size: 11px; }
+.cp-actions { display: flex; gap: 8px; align-items: center; }
+.cp-preview { flex: 1; height: 36px; border-radius: 10px; }
+
+.choice { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 14px; border: 1px solid var(--glass-edge); border-radius: 16px; background: var(--glass-2); cursor: pointer; min-height: 64px; width: 100%; }
+.choice:active { transform: scale(.985); }
+.choice:focus-visible { outline: 2px solid var(--accent); }
+.choice:disabled { opacity: .5; }
+.choice .ico, .choice-card .ico { font-size: 26px; width: 40px; text-align: center; flex: none; }
+.choice b { display: block; } .choice small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; font-weight: 400; }
+.card.choice-card { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; cursor: pointer; }
+
+.card.hero { background: linear-gradient(120deg, color-mix(in srgb, var(--tc, var(--accent)) 18%, var(--glass)), var(--glass) 75%); border-top: 5px solid var(--tc, var(--accent)); }
+.stats3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+.stats3 b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; } .stats3 span { font-size: 12px; color: var(--muted); }
+.seasonpick { width: auto; min-width: 110px; }
+.card.nextgame { display: flex; flex-direction: column; gap: 8px; text-align: left; width: 100%; cursor: pointer; border-left: 5px solid var(--accent); }
+.matchrow { display: flex; flex-direction: column; gap: 6px; }
+.matchrow .score, .gc-score { font-size: 24px; font-variant-numeric: tabular-nums; }
+.card.gamerow { display: flex; flex-direction: column; gap: 8px; width: 100%; text-align: left; padding: 12px 14px; cursor: pointer; }
+.res { font-weight: 800; font-size: 12px; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--surface2); }
+.res.W { background: var(--ok-fill); color: var(--on-ok); } .res.L { background: var(--bad-fill); color: var(--on-bad); }
+
+.card.gamecard { display: flex; padding: 0; overflow: hidden; }
+.card.gamecard.live { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad), var(--shadow); }
+.gc-main { all: unset; box-sizing: border-box; flex: 1; min-width: 0; padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
+.gc-main:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.gc-more { height: auto; border-radius: 0; border-left: 1px solid var(--line); width: 52px; }
+.gc-team.won b.ellip, .gc-team.won .gc-score { color: var(--text); } .gc-team:not(.won) .gc-score { opacity: .85; }
+.gc-tag { font-size: 11px; }
+.card.seasonbar { padding: 12px; border-left: 6px solid var(--tc, var(--line)); }
+.sb-main { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; cursor: pointer; }
+.sb-main:focus-visible { outline: 2px solid var(--accent); border-radius: 10px; }
+
+.logo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; max-height: 38vh; overflow: auto; }
+.logo-hit { aspect-ratio: 1; border: 1px solid var(--glass-edge); border-radius: 14px; background: #fff; padding: 6px; display: flex; align-items: center; justify-content: center; }
+.logo-hit img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.preview { max-height: 46vh; overflow: auto; }
+.scan img { height: 40px; border-radius: 6px; }
+.linkrow a { text-decoration: none; min-width: 0; }
+.banner { background: color-mix(in srgb, var(--warn) 16%, var(--glass)); border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--glass-edge)); border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+.dotstat { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); flex: none; }
+.dotstat.ok { background: var(--ok-fill); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok-fill) 25%, transparent); }
+
+/* insights */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.tile { background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; box-shadow: var(--lift); }
+.tile b { font-size: 22px; font-variant-numeric: tabular-nums; } .tile span { font-size: 12px; color: var(--muted); font-weight: 600; } .tile small { font-size: 11px; color: var(--muted); }
+.insight { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: 12px; background: var(--surface2); }
+.insight > span { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; flex: none; margin-top: 1px; }
+.insight.good > span { background: var(--ok-fill); color: var(--on-ok); } .insight.bad > span { background: var(--warn-fill); color: var(--on-warn); } .insight.info > span { background: var(--muted); color: var(--bg); }
+.metric { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-top: 1px solid var(--line); } .metric:first-of-type { border-top: 0; }
+.spark { width: 96px; height: 28px; flex: none; } .spark polyline { stroke: var(--ok); } .spark circle { fill: var(--ok); }
+.spark[data-good='false'] polyline { stroke: var(--warn); } .spark[data-good='false'] circle { fill: var(--warn); }
+.trend { width: 22px; text-align: center; font-size: 13px; } .trend.good { color: var(--ok); } .trend.bad { color: var(--warn); } .trend.flat { color: var(--muted); }
+.bar { height: 10px; border-radius: 6px; background: color-mix(in srgb, var(--bad) 40%, var(--surface2)); overflow: hidden; margin: 3px 0; }
+.bar i { display: block; height: 100%; background: var(--ok-fill); border-radius: 6px 0 0 6px; }
+.stbl { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.stbl th { text-align: right; color: var(--muted); font-weight: 600; padding: 4px 6px; } .stbl td { text-align: right; padding: 6px; border-top: 1px solid var(--line); }
+.stbl th:nth-child(2), .stbl td:nth-child(2), .stbl th:first-child, .stbl td:first-child { text-align: left; }
+.pos { color: var(--ok); } .neg { color: var(--bad); }
+.seg.compact { width: auto; } .seg.compact > button { min-height: 32px; font-size: 12px; padding: 0 10px; }
+@media (max-width: 420px) { .cp-tiles { grid-template-columns: 1fr; } }
+
+.ls-colhead .tbadge { margin: 0; }
+.btn.pickrow { justify-content: flex-start; text-align: left; }
+
+.seasonchip { all: unset; cursor: pointer; font-size: 12px; font-weight: 650; color: var(--muted); padding: 6px 0 0; }
+.seasonchip:hover, .seasonchip:focus-visible { color: var(--accent); }
+.seasonrow { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.seasonrow a { word-break: break-all; }
+.card.seasonbar2 { border-left: 5px solid var(--accent); }
+
+/* roster rows: one line on wide screens; on phones the name gets its own line and the pickers share the next */
+.proster { flex-wrap: wrap; }
+.proster .pr-name { min-width: 140px; }
+@media (max-width: 560px) {
+  .proster .pr-ctl { order: 3; flex: 1 1 0; min-width: 0; width: auto !important; }
+  .proster .btn.icon { order: 2; }
+}

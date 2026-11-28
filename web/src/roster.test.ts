@@ -27,3 +27,19 @@ it('syncRoster matches by jersey number when ids differ, without duplicating', (
   expect(r.players[0]).toMatchObject({ id: 'g1', name: 'Samuel' });
   expect(r.added).toBe(0);
 });
+
+it('reads a class (Fr/So/Jr/Sr or year) either side of the position, only when a season is given', () => {
+    const t = '12 Jane Smith C SR\n9 Bob Lee JR D\n4 Cy Young 2029\n30 Sam Stone G';
+    const withSeason = parseRoster(t, '2026-27');
+    expect(withSeason.map((p) => [p.number, p.name, p.pos, p.gradYear])).toEqual([['12', 'Jane Smith', 'C', 2027], ['9', 'Bob Lee', 'D', 2028], ['4', 'Cy Young', 'F', 2029], ['30', 'Sam Stone', 'G', undefined]]);
+    expect(parseRoster(t).every((p) => p.gradYear === undefined)).toBe(true);
+    expect(parseRoster(t)[0].name).toBe('Jane Smith');
+  });
+
+it('never copies private notes or player links into a game when syncing', () => {
+  const team: Player[] = [{ id: 't1', number: '9', name: 'Ace', pos: 'C', notes: 'weak backhand', link: 'https://x/y', gradYear: 2027 }];
+  const r = syncRoster([], team);
+  expect(r.players[0]).toMatchObject({ number: '9', gradYear: 2027 });
+  expect(r.players[0].notes).toBeUndefined();
+  expect(r.players[0].link).toBeUndefined();
+});

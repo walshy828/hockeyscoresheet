@@ -10,7 +10,16 @@ export interface Player {
   pos: Position;
   captain?: 'C' | 'A';
   scratched?: boolean;
+  /** graduation year ("class of"), e.g. 2027. The grade for any season is derived from it (see grade.ts). */
+  gradYear?: number;
+  /** private scouting / coaching notes. Kept on the team roster only: never copied into a game (games are shared by link). */
+  notes?: string;
+  /** the player's page on the online source */
+  link?: string;
 }
+
+/** Season totals read from the online source (e.g. MyHockeyLive), last synced `at`. */
+export interface OnlineStat { gp?: number; g?: number; a?: number; pts?: number; pim?: number; at: number }
 
 export interface Roster {
   teamId?: string;
@@ -18,6 +27,8 @@ export interface Roster {
   color: string;
   /** secondary colour: borders and accents that tell two similar teams apart */
   color2?: string;
+  /** small data-URL logo copied from the team library */
+  logo?: string;
   players: Player[];
 }
 
@@ -43,18 +54,75 @@ export interface Rules {
   skatersOnIce: number; // 5 (+G)
 }
 
-/** Team library entry (reusable between games). */
+export interface TeamRecord { gp: number; w: number; l: number; t: number; gf: number; ga: number; label?: string; at: number }
+
+/**
+ * A team is a *program* (Algonquin High School): identity that lasts across years — name, logo, colours, links.
+ * Who is on it changes every year, so rosters, coaches and the online record live in a `TeamSeason`, one per season.
+ */
 export interface Team {
   id: string;
   name: string;
   color: string;
   color2?: string;
-  players: Player[];
+  /** small (<= 256px) data-URL logo, shown on the rink, game cards and team screens */
+  logo?: string;
   /** league / division this team plays in */
   league?: string;
   favorite?: boolean;
-  /** link to an online record (MyHockeyLive MIAA) used to import rosters and compare stats */
-  source?: { provider: 'myhockeylive'; ref: string; name: string; season: string; syncedAt?: number };
+  /** useful pages: league site, Arbiter Live, stats, social */
+  links?: TeamLink[];
+  /**
+   * The program's online presence. MyHockeyLive gives a team a NEW id every season, so `refs` maps a season
+   * ("2026-27") to that season's id. Linking once discovers all of them.
+   */
+  source?: { provider: 'myhockeylive'; name: string; refs: Record<string, string> };
+  updated: number;
+  deleted?: boolean;
+  /** @deprecated pre-seasons data, kept only so old backups and the v4 migration can read it */
+  players?: Player[];
+  /** @deprecated see `players` */
+  staff?: StaffMember[];
+  /** @deprecated see `players` */
+  record?: TeamRecord;
+}
+
+/** One team's roster, staff and online record for one season. Id is `${seasonId}:${teamId}`. */
+export interface TeamSeason {
+  id: string;
+  seasonId: string;
+  teamId: string;
+  players: Player[];
+  staff: StaffMember[];
+  record?: TeamRecord;
+  /** online season stats by player id */
+  stats?: Record<string, OnlineStat>;
+  /** this season's online id (MyHockeyLive) */
+  ref?: string;
+  syncedAt?: number;
+  /** manual override of the season lock for this roster: true = frozen, false = allow sync, undefined = follow the season */
+  locked?: boolean;
+  updated: number;
+}
+
+export interface StaffMember { id: string; name: string; role: string; email?: string; phone?: string }
+export interface TeamLink { id: string; kind: 'league' | 'schedule' | 'stats' | 'roster' | 'social' | 'other'; label: string; url: string }
+
+/**
+ * A season groups a schedule of games for the team I follow ("my team"), plus the opponents I've set up.
+ * Games reference it by `seasonId`; the free-text `Game.season` label is kept for older data.
+ */
+export interface Season {
+  id: string;
+  name: string; // "2026-27"
+  myTeamId?: string;
+  /** league / division label shown in headers */
+  league?: string;
+  /** default rules preset for games created in this season */
+  preset?: string;
+  archived?: boolean;
+  /** true = frozen (no online sync touches its rosters), false = kept open on purpose, undefined = automatic (see seasonlock.ts) */
+  locked?: boolean;
   updated: number;
   deleted?: boolean;
 }
@@ -76,7 +144,10 @@ export interface Game {
   lines?: Lines;
   /** season label (e.g. "2026-27") and 1-based position in that season's schedule, for season stats */
   season?: string;
+  seasonId?: string;
   gameNo?: number;
+  /** schedule-import metadata: where this game came from, so re-imports don't duplicate it */
+  extId?: string;
   status: 'scheduled' | 'live' | 'final';
   notes: string;
   created: number;

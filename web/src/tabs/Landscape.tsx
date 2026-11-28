@@ -1,3 +1,4 @@
+import { TeamBadge } from '../components/TeamBadge.tsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameEvent, Player, PenaltyCategory, Side, Strength } from '../../../shared/src/types.ts';
 import { fmtClock, fmtToi, activePenalties, strengthNow, penaltyReleasedBy, other as otherSide, type GoalRec } from '../../../shared/src/derive.ts';
@@ -113,7 +114,7 @@ export function LandscapeScore(nav: Nav) {
   const penCount = (s: Side) => d.penalties.filter((p) => p.d.team === s).length;
   const col = (s: Side) => (
     <div className={`ls-col ${s}`}>
-      <div className="ls-colhead"><i className={`dot ${s}`} /><span>{sideName(game, s)}</span></div>
+      <div className="ls-colhead">{game[s].logo ? <TeamBadge team={game[s]} size={22} /> : <i className={`dot ${s}`} />}<span>{sideName(game, s)}</span></div>
       <button className="ls-btn shot" onClick={() => setFlow({ kind: 'shot', team: s })}>SHOT<small>{sog(s)} on goal</small></button>
       <div className="ls-pair">
         <button className="ls-btn goal" onClick={() => setFlow({ kind: 'shot', team: s, result: 'goal' })}>GOAL<small>{d.score[s]} scored</small></button>

@@ -1,20 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { derive } from '../../../shared/src/derive.ts';
-import { compareStats, type CompareRow, type ExtLeague, type ExtPlayer, type ExtTeam, type ExtTeamRef, type LocalLine } from '../../../shared/src/mhl.ts';
-import type { Player, Team } from '../../../shared/src/types.ts';
+import { compareStats, type CompareRow, type ExtLeague, type ExtTeam, type ExtTeamRef, type LocalLine } from '../../../shared/src/mhl.ts';
+import { lockReasonText, seasonKey } from '../../../shared/src/seasonlock.ts';
+import type { Season, Team } from '../../../shared/src/types.ts';
 import { db } from '../db.ts';
-import { uid } from '../ids.ts';
+import { get, linkProgram, LockedError, loadExt, refFor, syncTeamSeason } from '../mhlclient.ts';
+import { setRosterLock, useSeasonLock, useTeamSeason } from '../seasons.ts';
 import { Sheet, toast } from './ui.tsx';
 
-const get = async <T,>(path: string): Promise<T> => {
-  const r = await fetch(path);
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? `HTTP ${r.status}`);
-  return r.json();
-};
-
-/** Season totals from this app's finals for one team, keyed by jersey number. */
-async function appStats(team: Team): Promise<LocalLine[]> {
-  const games = (await db.games.toArray()).filter((g) => !g.deleted && g.status === 'final' && (g.home.teamId === team.id || g.away.teamId === team.id));
+/** Season totals from this app's finals for one team in one season, keyed by jersey number. */
+async function appStats(team: Team, seasonId: string): Promise<LocalLine[]> {
+  const games = (await db.games.toArray()).filter((g) => !g.deleted && g.status === 'final' && g.seasonId === seasonId && (g.home.teamId === team.id || g.away.teamId === team.id));
   const lines = new Map<string, LocalLine>();
   for (const g of games) {
     const side = g.home.teamId === team.id ? 'home' : 'away';
@@ -31,76 +27,113 @@ async function appStats(team: Team): Promise<LocalLine[]> {
   return [...lines.values()];
 }
 
-/** Merge online players into the team roster by jersey number; existing ids are kept so past games stay linked. */
-function mergeRoster(mine: Player[], online: ExtPlayer[]) {
-  const out = mine.map((p) => ({ ...p }));
-  let added = 0, updated = 0;
-  for (const o of online) {
-    const cur = out.find((p) => p.number === o.number);
-    if (!cur) { out.push({ id: uid(), number: o.number, name: o.name, pos: o.pos }); added++; continue; }
-    if (cur.name !== o.name || (cur.pos !== o.pos && cur.pos === 'F')) { cur.name = o.name; if (cur.pos === 'F') cur.pos = o.pos; updated++; }
-  }
-  return { players: out, added, updated };
-}
+const mhlUrl = (ref: string) => `https://www.myhockeylive.com/miaa/teams/${ref}`;
 
-export function OnlineLink({ team, onChange }: { team: Team; onChange: (t: Team) => void }) {
+/**
+ * The program's MyHockeyLive link and, for each season, its own page, last sync and lock.
+ * MyHockeyLive issues a new team id every season, so a roster is only ever synced from that season's page.
+ */
+export function OnlineLink({ team, onChange, season, seasons }: { team: Team; onChange: (t: Team) => void; season?: Season; seasons: Season[] }) {
   const [picking, setPicking] = useState(false);
-  const [online, setOnline] = useState<ExtTeam | null>(null);
   const [rows, setRows] = useState<CompareRow[] | null>(null);
+  const [cmpSeason, setCmpSeason] = useState<ExtTeam | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const src = team.source;
+  const ts = useTeamSeason(team.id, season?.id);
 
-  const load = async (ref: string) => {
-    setBusy(true); setErr('');
+  const link = async (r: ExtTeamRef) => {
+    setPicking(false); setBusy(true); setErr('');
     try {
-      const { team: t } = await get<{ team: ExtTeam }>(`/api/ext/team/${ref}`);
-      setOnline(t);
-      setRows(compareStats(await appStats(team), t.players));
-      return t;
-    } catch (e) { setErr((e as Error).message); return null; }
-    finally { setBusy(false); }
+      const ext = await loadExt(r.ref);
+      const linked = linkProgram(team, ext);
+      onChange(linked);
+      const target = seasons.find((x) => seasonKey(x.name) === ext.season);
+      if (target) {
+        const out = await syncTeamSeason(linked, target, { ref: r.ref, ext }).catch((e) => { if (e instanceof LockedError) { toast(e.message); return null; } throw e; });
+        if (out) { onChange(out.team); toast(`${ext.season}: ${out.added} players added, ${out.updated} updated${out.ext.staff.length ? `, ${out.ext.staff.length} coaches` : ''}`); }
+      } else toast(`Linked. ${ext.seasons.length} seasons found online — no ${ext.season} season here yet.`);
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
 
-  const link = (r: ExtTeamRef | { ref: string; name: string }, season = '') => {
-    onChange({ ...team, source: { provider: 'myhockeylive', ref: r.ref, name: r.name, season } });
-    setPicking(false); setOnline(null); setRows(null);
+  /** Re-read the program's season list (a team linked before seasons existed only knows the current year). */
+  const findSeasons = async () => {
+    const ref = Object.entries(src?.refs ?? {}).sort((a, b) => b[0].localeCompare(a[0]))[0]?.[1];
+    if (!ref) return;
+    setBusy(true); setErr('');
+    try { const ext = await loadExt(ref); const next = linkProgram(team, ext); onChange(next); toast(`${Object.keys(next.source!.refs).length} seasons found online`); }
+    catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
 
-  const importRoster = async () => {
-    const t = online ?? (src ? await load(src.ref) : null);
-    if (!t) return;
-    const m = mergeRoster(team.players, t.players);
-    onChange({ ...team, players: m.players, source: { ...src!, name: t.name, season: t.season, syncedAt: Date.now() } });
-    toast(`Roster synced: ${m.added} added, ${m.updated} updated`);
+  const compare = async () => {
+    if (!season) return;
+    const ref = refFor(team, season, ts);
+    if (!ref) { setErr(`No online page is known for ${season.name}.`); return; }
+    setBusy(true); setErr('');
+    try { const ext = await loadExt(ref); setCmpSeason(ext); setRows(compareStats(await appStats(team, season.id), ext.players)); }
+    catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
 
+  const keys = new Set(seasons.map((x) => seasonKey(x.name)));
+  const otherOnline = Object.entries(src?.refs ?? {}).filter(([k]) => !keys.has(k)).sort((a, b) => b[0].localeCompare(a[0]));
   const summary = useMemo(() => rows && {
-    diff: rows.filter((r) => r.kind === 'diff').length,
-    match: rows.filter((r) => r.kind === 'match').length,
-    onlyApp: rows.filter((r) => r.kind === 'onlyApp').length,
-    onlyOnline: rows.filter((r) => r.kind === 'onlyOnline').length,
+    diff: rows.filter((r) => r.kind === 'diff').length, match: rows.filter((r) => r.kind === 'match').length,
+    onlyApp: rows.filter((r) => r.kind === 'onlyApp').length, onlyOnline: rows.filter((r) => r.kind === 'onlyOnline').length,
   }, [rows]);
 
   return (
     <div className="card col">
-      <div className="row"><h3 className="grow" style={{ margin: 0 }}>Online team (MIAA)</h3>{src && <button className="btn sm" onClick={() => setPicking(true)}>Change</button>}</div>
-      {!src && <>
-        <p className="muted small" style={{ margin: 0 }}>Link this team to its MyHockeyLive page, the public MIAA source for Massachusetts high school rosters, schedules, standings and player stats. Then import the roster and compare online stats against what you track here, or link an opponent to scout them.</p>
-        <button className="btn primary" onClick={() => setPicking(true)}>Find team online</button>
-      </>}
-      {src && <>
-        <div className="small"><b>{src.name}</b>{src.season && ` · ${src.season}`} <a href={`https://www.myhockeylive.com/miaa/teams/${src.ref}`} target="_blank" rel="noreferrer">Open ↗</a></div>
-        {src.syncedAt && <div className="muted small">Roster last synced {new Date(src.syncedAt).toLocaleString()}</div>}
-        <div className="row">
-          <button className="btn grow" disabled={busy} onClick={() => void importRoster()}>Import / sync roster</button>
-          <button className="btn grow" disabled={busy} onClick={() => void load(src.ref)}>{busy ? 'Loading…' : 'Compare stats'}</button>
-          <button className="btn ghost sm" onClick={() => { onChange({ ...team, source: undefined }); setOnline(null); setRows(null); }}>Unlink</button>
+      <div className="row"><h3 className="grow" style={{ margin: 0 }}>MyHockeyLive (MIAA)</h3>{src && <button className="btn sm" onClick={() => setPicking(true)}>Change</button>}</div>
+      {!src ? (<>
+        <p className="muted small" style={{ margin: 0 }}>Link this program once. MyHockeyLive keeps a separate page for every season (with that year's roster, coaches, record and schedule), and linking finds them all so each season syncs from its own page.</p>
+        <button className="btn primary" disabled={busy} onClick={() => setPicking(true)}>{busy ? 'Linking…' : 'Find team online'}</button>
+      </>) : (<>
+        <div className="small"><b>{src.name}</b> <span className="muted">· {Object.keys(src.refs).length} seasons online</span></div>
+        {seasons.length === 0 && <div className="muted small">Create a season to sync a roster into it.</div>}
+        {seasons.map((x) => <SeasonRow key={x.id} team={team} season={x} onChange={onChange} />)}
+        {otherOnline.length > 0 && (
+          <details><summary className="muted small" style={{ minHeight: 36, display: 'flex', alignItems: 'center' }}>{otherOnline.length} earlier season{otherOnline.length === 1 ? '' : 's'} online that you haven't added</summary>
+            <div className="col">{otherOnline.map(([k, ref]) => <a key={k} className="small" href={mhlUrl(ref)} target="_blank" rel="noreferrer">{k} ↗</a>)}</div>
+            <p className="muted small">Add a season for that year (Season tab → New) to pull its roster in; it will be locked automatically once it's old.</p>
+          </details>
+        )}
+        {season && <button className="btn" disabled={busy} onClick={() => void compare()}>{busy ? 'Loading…' : `Compare ${season.name} stats with online`}</button>}
+        <div className="row wrap">
+          <button className="btn ghost sm" disabled={busy} onClick={() => void findSeasons()}>↻ Find all seasons</button>
+          <button className="btn ghost sm" onClick={() => { onChange({ ...team, source: undefined }); setRows(null); }}>Unlink (keeps rosters already imported)</button>
         </div>
-      </>}
-      {err && <div className="muted small" role="alert">Couldn't reach MyHockeyLive: {err}</div>}
-      {rows && summary && <Compare rows={rows} summary={summary} season={online?.season} />}
-      {picking && <Picker onPick={link} onClose={() => setPicking(false)} />}
+      </>)}
+      {err && <div className="muted small" role="alert">{err}</div>}
+      {rows && summary && <Compare rows={rows} summary={summary} season={cmpSeason?.season} />}
+      {picking && <Picker onPick={(r) => void link(r)} onClose={() => setPicking(false)} />}
+    </div>
+  );
+}
+
+function SeasonRow({ team, season, onChange }: { team: Team; season: Season; onChange: (t: Team) => void }) {
+  const lock = useSeasonLock(season);
+  const ts = useTeamSeason(team.id, season.id);
+  const [busy, setBusy] = useState(false);
+  const ref = refFor(team, season, ts);
+  const locked = ts?.locked ?? lock.locked;
+  const why = ts?.locked != null ? (ts.locked ? 'locked by hand' : 'kept open') : lock.locked ? lockReasonText(lock.reason) : '';
+  const sync = async () => {
+    setBusy(true);
+    try { const r = await syncTeamSeason(team, season); onChange(r.team); toast(`${season.name}: ${r.added} added, ${r.updated} updated`); }
+    catch (e) { toast((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="seasonrow">
+      <div className="grow" style={{ minWidth: 0 }}>
+        <b>{season.name}</b> {locked ? <span className="badge">🔒 locked</span> : <span className="badge final">open</span>}
+        <div className="muted small">
+          {ref ? <a href={mhlUrl(ref)} target="_blank" rel="noreferrer">{ref} ↗</a> : 'no online page known'}
+          {ts?.syncedAt ? ` · synced ${new Date(ts.syncedAt).toLocaleDateString()}` : ' · never synced'}
+          {locked && why ? ` · ${why}` : ''}
+        </div>
+      </div>
+      <button className="btn sm" disabled={busy || locked || !ref} title={locked ? 'Unlock to sync' : undefined} onClick={() => void sync()}>{busy ? '…' : 'Sync'}</button>
+      <button className="btn sm ghost" aria-label={locked ? `Unlock ${season.name}` : `Lock ${season.name}`} onClick={() => void setRosterLock(team.id, season.id, locked ? false : true)}>{locked ? 'Unlock' : 'Lock'}</button>
     </div>
   );
 }
@@ -137,7 +170,7 @@ function Compare({ rows, summary, season }: { rows: CompareRow[]; summary: Recor
   );
 }
 
-function Picker({ onPick, onClose }: { onPick: (t: ExtTeamRef) => void; onClose: () => void }) {
+export function Picker({ onPick, onClose }: { onPick: (t: ExtTeamRef) => void; onClose: () => void }) {
   const [teams, setTeams] = useState<ExtTeamRef[]>([]);
   const [leagues, setLeagues] = useState<ExtLeague[]>([]);
   const [league, setLeague] = useState('');
@@ -166,7 +199,7 @@ function Picker({ onPick, onClose }: { onPick: (t: ExtTeamRef) => void; onClose:
           {err && <div className="muted small" role="alert">Couldn't reach MyHockeyLive: {err}</div>}
           <div style={{ maxHeight: '50vh', overflowY: 'auto' }} className="col">
             {shown.slice(0, 80).map((t) => (
-              <button key={t.ref} className="btn" style={{ textAlign: 'left' }} onClick={() => onPick(t)}>{t.name}{t.gender && <span className="muted"> – {t.gender}</span>}</button>
+              <button key={t.ref} className="btn pickrow" onClick={() => onPick(t)}>{t.name}{t.gender && <span className="muted"> – {t.gender}</span>}</button>
             ))}
             {!loading && !err && shown.length === 0 && <div className="muted small">No match.</div>}
           </div>

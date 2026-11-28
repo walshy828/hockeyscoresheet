@@ -17,6 +17,7 @@ import { ViewMode } from '../view/ViewMode.tsx';
 import { LandscapeScore } from '../tabs/Landscape.tsx';
 import { useScoreLayout } from '../layout.ts';
 import { GameSettings } from './GameSettings.tsx';
+import { TeamBadge } from '../components/TeamBadge.tsx';
 import { GoalieSheet, goalieLabel } from '../components/GoalieSheet.tsx';
 
 export function LocalGame() {
@@ -111,9 +112,9 @@ export function GameScreen({ game, events, canEdit, anchor, saveGame, toggleMode
             <button className="btn sm icon" aria-label="Game settings" onClick={() => setSettings(true)}>⚙</button>
           </div>
           <div className="teams">
-            <div className="team-cell home"><div className="nm" style={{ color: game.home.color }}>{sideName(game, 'home')}</div><div className="sc">{d.score.home}</div><div className="sub">SOG {sog('home')}</div>{goalieCell('home')}</div>
+            <div className="team-cell home"><TeamBadge team={game.home} size={30} className="tc-badge" /><div className="nm" style={{ color: game.home.color }}>{sideName(game, 'home')}</div><div className="sc">{d.score.home}</div><div className="sub">SOG {sog('home')}</div>{goalieCell('home')}</div>
             <ClockDisplay />
-            <div className="team-cell away"><div className="nm" style={{ color: game.away.color }}>{sideName(game, 'away')}</div><div className="sc">{d.score.away}</div><div className="sub">SOG {sog('away')}</div>{goalieCell('away')}</div>
+            <div className="team-cell away"><TeamBadge team={game.away} size={30} className="tc-badge" /><div className="nm" style={{ color: game.away.color }}>{sideName(game, 'away')}</div><div className="sc">{d.score.away}</div><div className="sub">SOG {sog('away')}</div>{goalieCell('away')}</div>
           </div>
           {pens.length > 0 && (
             <div className="pens">

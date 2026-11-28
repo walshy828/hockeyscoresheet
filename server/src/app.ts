@@ -3,7 +3,8 @@ import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
 import type { Game, GameEvent } from '../../shared/src/types.ts';
 import { checkPin, hashPin, type Store } from './db.ts';
-import { LEAGUE_RE, MHL_BASE, REF_RE, SEASON_RE, parseDirectory, parseLeagues, parseTeamPage, type ExtTeamRef } from '../../shared/src/mhl.ts';
+import { aiEnabled, aiParse, fetchLogo, searchLogos } from './imports.ts';
+import { LEAGUE_RE, MHL_BASE, REF_RE, SEASON_RE, parseDirectory, parseLeagues, parseSchedule, parseTeamPage, type ExtTeamRef } from '../../shared/src/mhl.ts';
 
 const EVENT_TYPES = new Set(['clock', 'goal', 'shot', 'faceoff', 'penalty', 'shift', 'goalie', 'timeout', 'note', 'penaltyEnd', 'void', 'edit']);
 
@@ -81,6 +82,46 @@ export function buildApp(store: Store, opts: { staticDir?: string; logger?: bool
       req.log.error(err);
       return reply.code(502).send({ error: 'MyHockeyLive unavailable' });
     }
+  });
+
+  app.get('/api/ext/schedule/:ref', async (req, reply) => {
+    const ref = (req.params as any).ref as string;
+    if (!REF_RE.test(ref)) return reply.code(400).send({ error: 'bad request' });
+    try {
+      const [teamHtml, html] = await Promise.all([
+        cached(`team:${ref}`, TTL.team, () => fetchPage(`/miaa/teams/${ref}`)),
+        cached(`sched:${ref}`, TTL.team, () => fetchPage(`/miaa/schedules/${ref}`)),
+      ]);
+      const team = parseTeamPage(teamHtml, ref);
+      return { season: team.season, name: team.name, games: parseSchedule(html, team.season), fetched: Date.now() };
+    } catch (err) {
+      req.log.error(err);
+      return reply.code(502).send({ error: 'MyHockeyLive unavailable' });
+    }
+  });
+
+  // ---- imports: AI parsing of photos / pasted text, and logo lookup ----
+  app.get('/api/ai/status', async () => ({ enabled: aiEnabled() }));
+
+  app.post('/api/ai/parse', async (req, reply) => {
+    if (!aiEnabled()) return reply.code(501).send({ error: 'AI import is not configured on this server (set ANTHROPIC_API_KEY)' });
+    const b = (req.body ?? {}) as { kind?: string; text?: string; image?: string; hint?: string };
+    if ((b.kind !== 'roster' && b.kind !== 'schedule') || (!b.text && !b.image) || (b.image && b.image.length > 9_000_000)) return reply.code(400).send({ error: 'bad request' });
+    try { return await aiParse(b.kind, { text: b.text, image: b.image, hint: b.hint }); }
+    catch (err) { req.log.error(err); return reply.code(502).send({ error: (err as Error).message || 'AI import failed' }); }
+  });
+
+  app.get('/api/logo/search', async (req, reply) => {
+    const q = String((req.query as any).q ?? '').trim().slice(0, 80);
+    if (q.length < 2) return reply.code(400).send({ error: 'bad request' });
+    try { return { results: await cached(`logo:${q.toLowerCase()}`, TTL.team, () => searchLogos(q)) }; }
+    catch (err) { req.log.error(err); return reply.code(502).send({ error: 'logo search unavailable' }); }
+  });
+
+  app.get('/api/logo/fetch', async (req, reply) => {
+    const url = String((req.query as any).url ?? '');
+    try { return await fetchLogo(url); }
+    catch (err) { return reply.code(400).send({ error: (err as Error).message || 'could not load image' }); }
   });
 
   app.get('/api/health', async () => ({ ok: true, now: Date.now() }));

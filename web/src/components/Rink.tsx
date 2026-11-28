@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Ctx } from '../ctx.ts';
 import type { Side } from '../../../shared/src/types.ts';
 import { FACEOFF_DOTS } from '../../../shared/src/rink.ts';
 import { useLocalSetting } from '../theme.ts';
@@ -223,6 +224,7 @@ export function Rink({ markers = [], pending, onTap, onMarker, vertical, heat, m
   // the viewBox leaves a margin around the ice for the boards
   const vb = vertical ? `${-PAD} ${-PAD} ${RINK_H + 2 * PAD} ${RINK_W + 2 * PAD}` : `${-PAD} ${-PAD} ${RINK_W + 2 * PAD} ${RINK_H + 2 * PAD}`;
   const style = vertical ? { height: `min(${maxVh}vh, 150vw)`, width: 'auto' } : fill ? { width: '100%', flex: '1 1 0', minHeight: 0 } : { width: '100%', maxHeight: `${maxVh}vh` };
+  const gameLogos = useContext(Ctx)?.game;
   const lc = leftTeam === 'away' ? 'mk-away' : 'mk-home';
   const rc = leftTeam === 'away' ? 'mk-home' : 'mk-away';
   const cy = RINK_H / 2;
@@ -303,14 +305,23 @@ export function Rink({ markers = [], pending, onTap, onMarker, vertical, heat, m
             <path className="rink-circle" d={`M90 ${RINK_H} A10 10 0 0 1 110 ${RINK_H}`} />
             {([['50', leftLabel, lc, 'away'], ['150', rightLabel, rc, 'home']] as const).map(([x, name, cls], i) => {
               if (!name) return null;
-              if (!perspective) return <text key={x} x={x} y="44" className={`rink-name ${cls}`} fontSize={nameSize(name)}>{name}</text>;
               const leftSide: Side = leftTeam ?? 'home';
               const endTeam: Side = i === 0 ? leftSide : leftSide === 'home' ? 'away' : 'home';
+              // the team's logo stands in for its name on the ice when it has one
+              const logo = gameLogos?.[endTeam]?.logo;
+              if (!perspective) {
+                return logo
+                  ? <g key={x} className="rink-logo-g" aria-label={name}><circle cx={x} cy={42} r="15.5" className="rink-logo-bg" /><image href={logo} x={Number(x) - 15} y={27} width="30" height="30" preserveAspectRatio="xMidYMid meet" className="rink-logo" /></g>
+                  : <text key={x} x={x} y="44" className={`rink-name ${cls}`} fontSize={nameSize(name)}>{name}</text>;
+              }
               const zone = endTeam === perspective ? 'Defense' : 'Offense';
               return (
-                <g key={x} className={`rink-name ${cls}`}>
-                  <text x={x} y="40" fontSize="9">{zone}</text>
-                  <text x={x} y="50" fontSize="5">{name}</text>
+                <g key={x}>
+                  {logo && <g className="rink-logo-g"><circle cx={x} cy={22} r="8.5" className="rink-logo-bg" /><image href={logo} x={Number(x) - 8} y={14} width="16" height="16" preserveAspectRatio="xMidYMid meet" className="rink-logo" /></g>}
+                  <g className={`rink-name ${cls}`}>
+                    <text x={x} y="40" fontSize="9">{zone}</text>
+                    <text x={x} y="50" fontSize="5">{name}</text>
+                  </g>
                 </g>
               );
             })}

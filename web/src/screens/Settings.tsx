@@ -7,8 +7,18 @@ import { ACCENT_PRESETS, DEFAULT_ACCENT, useAccent, useLocalSetting, useThemePre
 import { DEFAULT_PRESET, PRESET_LABELS } from '../../../shared/src/rules.ts';
 import { download, toast } from '../components/ui.tsx';
 import { setScoreLayout, useScoreLayout } from '../layout.ts';
+import { useNavigate } from 'react-router-dom';
+import { useAi } from '../components/ImportSheet.tsx';
+import { useCurrentSeason } from '../seasons.ts';
+import { useMyTeam } from '../teamsearch.ts';
+import { TeamBadge } from '../components/TeamBadge.tsx';
 
 export function Settings() {
+  const nav = useNavigate();
+  const ai = useAi();
+  const season = useCurrentSeason();
+  const me = useMyTeam();
+  const teamCount = useLiveQuery(() => db.teams.filter((t) => !t.deleted).count(), []) ?? 0;
   const [theme, setTheme] = useThemePref();
   const layout = useScoreLayout();
   const [accent, setAccent] = useAccent();
@@ -26,6 +36,20 @@ export function Settings() {
     <div className="page">
       <div className="topbar"><h1>Settings</h1></div>
       <div className="col">
+        <div className="card col">
+          <h3>Season &amp; teams</h3>
+          <button className="choice" onClick={() => nav('/season')}>
+            {me ? <TeamBadge team={me} size={40} /> : <span className="ico">📅</span>}
+            <span><b>{season ? `${season.name} season` : 'Set up a season'}</b><small>{me ? `Following ${me.name}` : 'Pick the team you follow, then import its schedule'}</small></span>
+          </button>
+          <button className="choice" onClick={() => nav('/teams')}><span className="ico">👥</span><span><b>Teams &amp; rosters</b><small>{teamCount} team{teamCount === 1 ? '' : 's'} · logos, colours, coaches, online links</small></span></button>
+        </div>
+        <div className="card col">
+          <h3>Importing</h3>
+          <div className="row"><span className={`dotstat ${ai ? 'ok' : ''}`} aria-hidden /><div className="grow"><b>{ai === null ? 'Checking AI…' : ai ? 'AI import is on' : 'AI import is off'}</b>
+            <div className="muted small">{ai ? 'Photos, screenshots and PDFs of rosters and schedules are read for you. Logos can be searched or photographed.' : 'Pasted text still imports. To read photos and messy text, set ANTHROPIC_API_KEY on the server (optionally AI_MODEL) and restart.'}</div></div></div>
+          <span className="muted small">Online sources: MyHockeyLive (MIAA) gives logo, colours, roster, coaches, record and the full schedule. Arbiter Live publishes schedules and scores only, so use its screenshot or link on a team's Online &amp; links tab.</span>
+        </div>
         <div className="card col">
           <h3>Appearance</h3>
           <span className="muted small">Auto follows your device. Light suits a bright rink or daylight; Dark is easier on the eyes in a dim arena.</span>

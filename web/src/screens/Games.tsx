@@ -8,7 +8,10 @@ import { sideName } from '../describe.ts';
 import { Confirm, Sheet, toast } from '../components/ui.tsx';
 import { ShareSheet } from '../components/ShareSheet.tsx';
 import { useSyncStatus } from '../sync.ts';
-import { teamMatches, useMyTeamId } from '../teamsearch.ts';
+import { teamMatches, useMyTeam, useMyTeamId } from '../teamsearch.ts';
+import { useCurrentSeason, useSeasons, setCurrentSeason } from '../seasons.ts';
+import { TeamBadge } from '../components/TeamBadge.tsx';
+import { dateLabel } from './Season.tsx';
 
 export function Games() {
   const nav = useNavigate();
@@ -21,16 +24,20 @@ export function Games() {
   const st = useSyncStatus();
   const myId = useMyTeamId();
   const [q, setQ] = useState('');
+  const season = useCurrentSeason();
+  const seasons = useSeasons();
+  const me = useMyTeam();
+  const [allSeasons, setAllSeasons] = useState(false);
 
   const rows = useMemo(() => {
     if (!games) return [];
-    const hit = (g: LocalGame) => ['home', 'away'].some((s) => { const r = g[s as 'home' | 'away']; return teamMatches({ id: '', name: r.name, color: '', players: r.players, updated: 0 }, q); }) || `${g.venue} ${g.level}`.toLowerCase().includes(q.trim().toLowerCase());
+    const hit = (g: LocalGame) => ['home', 'away'].some((s) => { const r = g[s as 'home' | 'away']; return teamMatches({ id: '', name: r.name, color: '', updated: 0 }, q, r.players); }) || `${g.venue} ${g.level}`.toLowerCase().includes(q.trim().toLowerCase());
     const mine = (g: LocalGame) => (myId && (g.home.teamId === myId || g.away.teamId === myId) ? 0 : 1);
-    return games.filter((g) => !!g.deleted === showDeleted && hit(g)).sort((a, b) => mine(a) - mine(b) || b.date.localeCompare(a.date)).map((g) => {
+    return games.filter((g) => !!g.deleted === showDeleted && hit(g) && (allSeasons || q.trim() || !season || g.seasonId === season.id || !g.seasonId)).sort((a, b) => mine(a) - mine(b) || b.date.localeCompare(a.date)).map((g) => {
       const evs = (events ?? []).filter((e) => e.gameId === g.id);
       return { g, evs, d: derive(evs, g) };
     });
-  }, [games, events, showDeleted, q, myId]);
+  }, [games, events, showDeleted, q, myId, season?.id, allSeasons]);
 
   const dup = async (g: LocalGame) => {
     const id = uid();
@@ -41,41 +48,87 @@ export function Games() {
     toast('Game duplicated (without events)');
   };
 
+  const live = rows.filter((r) => r.g.status === 'live');
+  const upcoming = rows.filter((r) => r.g.status === 'scheduled').sort((a, b) => a.g.date.localeCompare(b.g.date));
+  const done = rows.filter((r) => r.g.status === 'final');
+  const rec = done.reduce((o, { g, d }) => {
+    const mine = myId ? (g.home.teamId === myId ? 'home' : g.away.teamId === myId ? 'away' : null) : null;
+    if (!mine) return o;
+    const f = d.score[mine], a = d.score[mine === 'home' ? 'away' : 'home'];
+    return { w: o.w + (f > a ? 1 : 0), l: o.l + (f < a ? 1 : 0), t: o.t + (f === a ? 1 : 0) };
+  }, { w: 0, l: 0, t: 0 });
+
+  const card = ({ g, d }: (typeof rows)[number]) => {
+    const started = g.status !== 'scheduled';
+    const mine = myId && (g.home.teamId === myId || g.away.teamId === myId);
+    return (
+      <div className={`card gamecard ${g.status}`} key={g.id}>
+        <button className="gc-main" onClick={() => !g.deleted && nav(`/game/${g.id}`)}>
+          <div className="row small muted gc-meta">
+            <span className={`badge ${g.status}`}>{g.status === 'live' ? '● live' : g.status}</span>
+            <span>{dateLabel(g.date)}</span>
+            {g.gameNo ? <span>· Game {g.gameNo}</span> : null}
+            {mine ? <span title="My team">★</span> : null}
+            {g.dirty ? <span title="Not yet synced">⟳</span> : null}
+          </div>
+          {(['home', 'away'] as const).map((s) => {
+            const won = g.status === 'final' && d.score[s] > d.score[s === 'home' ? 'away' : 'home'];
+            return (
+              <div className={`row gc-team ${won ? 'won' : ''}`} key={s}>
+                <TeamBadge team={g[s]} size={34} />
+                <b className="grow ellip">{sideName(g, s)}</b>
+                <span className="gc-tag muted small">{s === 'home' ? 'Home' : 'Away'}</span>
+                {started && <b className="gc-score">{d.score[s]}</b>}
+              </div>
+            );
+          })}
+          {g.venue && <div className="muted small" style={{ marginTop: 4 }}>{g.venue}</div>}
+        </button>
+        <button className="btn ghost icon gc-more" aria-label="Game options" onClick={() => setMenu(g)}>⋯</button>
+      </div>
+    );
+  };
+
   return (
     <div className="page">
       <div className="topbar">
         <h1>Games</h1>
         <button className="btn sm ghost" onClick={() => setShowDeleted(!showDeleted)}>{showDeleted ? 'Show games' : 'Deleted'}</button>
-        <button className="btn sm ghost" onClick={() => nav('/schedule')}>Schedule</button>
         <button className="btn sm" onClick={() => nav('/join')}>Join</button>
       </div>
       <div className="col">
+        {!showDeleted && (
+          <div className="card seasonbar" style={me ? ({ '--tc': me.color, '--tc2': me.color2 ?? me.color } as React.CSSProperties) : undefined}>
+            <button className="sb-main" onClick={() => nav('/season')}>
+              {me ? <TeamBadge team={me} size={44} /> : <span className="tbadge" style={{ width: 44, height: 44 }}>?</span>}
+              <span className="grow" style={{ minWidth: 0 }}>
+                <b className="ellip" style={{ display: 'block' }}>{me ? me.name : 'Set up your season'}</b>
+                <span className="muted small">{season ? season.name : 'No season yet'}{me && done.length ? ` · ${rec.w}-${rec.l}-${rec.t}` : ''}{upcoming.length ? ` · ${upcoming.length} to play` : ''}</span>
+              </span>
+              <span className="muted" aria-hidden>›</span>
+            </button>
+            {seasons.length > 1 && (
+              <div className="row" style={{ marginTop: 8 }}>
+                <select aria-label="Season" className="grow" value={allSeasons ? 'all' : season?.id} onChange={(e) => { if (e.target.value === 'all') setAllSeasons(true); else { setAllSeasons(false); void setCurrentSeason(e.target.value); } }}>
+                  {seasons.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}<option value="all">All seasons</option>
+                </select>
+              </div>
+            )}
+          </div>
+        )}
         {(games?.length ?? 0) > 0 && <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search teams or players" aria-label="Search games by team or player" />}
         {games && rows.length === 0 && q.trim() && <div className="card muted">No games match “{q}”.</div>}
         {games && rows.length === 0 && !q.trim() && (
-          <div className="card col" style={{ textAlign: 'center' }}>
+          <div className="card col empty">
             <b>{showDeleted ? 'No deleted games' : 'No games yet'}</b>
-            {!showDeleted && <span className="muted">Create a team with its roster, then start a game. Everything works without internet.</span>}
-            {!showDeleted && <div className="row"><button className="btn grow" onClick={() => nav('/teams')}>Set up teams</button><button className="btn primary grow" onClick={() => nav('/game/new')}>New game</button></div>}
+            {!showDeleted && <span className="muted">Add your team, import the season schedule, then score each game. Everything works without internet.</span>}
+            {!showDeleted && <div className="row"><button className="btn grow" onClick={() => nav('/teams')}>Set up teams</button><button className="btn grow" onClick={() => nav('/season')}>Import schedule</button></div>}
+            {!showDeleted && <button className="btn primary" onClick={() => nav('/game/new')}>New game</button>}
           </div>
         )}
-        {rows.map(({ g, d }) => (
-          <div className="card row" key={g.id} style={{ padding: 0, overflow: 'hidden' }}>
-            <button className="grow" style={{ all: 'unset', cursor: 'pointer', padding: 14, minWidth: 0, flex: 1 }} onClick={() => !g.deleted && nav(`/game/${g.id}`)}>
-              <div className="row small muted" style={{ marginBottom: 6 }}>
-                <span className={`badge ${g.status}`}>{g.status === 'live' ? '● live' : g.status}</span>
-                <span>{g.date.replace('T', ' ')}</span>
-                {g.gameNo ? <span>· Game {g.gameNo}</span> : null}
-                {myId && (g.home.teamId === myId || g.away.teamId === myId) ? <span title="My team">★</span> : null}
-                {g.dirty ? <span title="Not yet synced">⟳</span> : null}
-              </div>
-              <div className="row"><span className="dot home" style={{ background: g.home.color, boxShadow: `0 0 0 2px ${g.home.color2 ?? g.home.color}` }} /><b className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sideName(g, 'home')}</b><b style={{ fontSize: 24 }}>{d.score.home}</b></div>
-              <div className="row"><span className="dot" style={{ background: g.away.color, boxShadow: `0 0 0 2px ${g.away.color2 ?? g.away.color}` }} /><b className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sideName(g, 'away')}</b><b style={{ fontSize: 24 }}>{d.score.away}</b></div>
-              {g.venue && <div className="muted small" style={{ marginTop: 4 }}>{g.venue}</div>}
-            </button>
-            <button className="btn ghost icon" style={{ height: 'auto', borderRadius: 0, borderLeft: '1px solid var(--line)', width: 56 }} aria-label="Game options" onClick={() => setMenu(g)}>⋯</button>
-          </div>
-        ))}
+        {live.length > 0 && <h3 className="section-h">Live now</h3>}{live.map(card)}
+        {upcoming.length > 0 && <h3 className="section-h">Upcoming</h3>}{upcoming.map(card)}
+        {done.length > 0 && <h3 className="section-h">Results</h3>}{done.map(card)}
         <div className="muted small" style={{ textAlign: 'center' }}>{st.online ? '' : 'Offline — everything is saved on this device and will sync later.'}</div>
       </div>
       {!showDeleted && <button className="btn primary fab" onClick={() => nav('/game/new')}>＋ New game</button>}

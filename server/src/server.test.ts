@@ -49,3 +49,14 @@ test('sync is idempotent, pin protected, viewable', async () => {
   assert.equal((await app.inject({ url: '/api/audio/audio-id-12345' })).body, 'abc');
   assert.ok(store.backup().endsWith('.db'));
 });
+
+test('logo fetch refuses private hosts; AI import is off without a key', async () => {
+  delete process.env.ANTHROPIC_API_KEY;
+  const app = buildApp(openStore(mkdtempSync(join(tmpdir(), 'hs-'))));
+  for (const u of ['http://127.0.0.1:8080/api/health', 'http://localhost/x', 'http://169.254.169.254/latest', 'file:///etc/passwd']) {
+    const r = await app.inject({ url: `/api/logo/fetch?url=${encodeURIComponent(u)}` });
+    assert.equal(r.statusCode, 400, u);
+  }
+  assert.deepEqual((await app.inject({ url: '/api/ai/status' })).json(), { enabled: false });
+  assert.equal((await app.inject({ method: 'POST', url: '/api/ai/parse', payload: { kind: 'roster', text: 'x' } })).statusCode, 501);
+});

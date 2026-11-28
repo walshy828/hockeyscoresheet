@@ -6,11 +6,12 @@ import { token, uid } from '../ids.ts';
 import { DEFAULT_PRESET, PRESETS } from '../../../shared/src/rules.ts';
 import type { Game, Roster, Team } from '../../../shared/src/types.ts';
 import { toast } from '../components/ui.tsx';
-import { useMyTeamId } from '../teamsearch.ts';
+import { rosterOf, useMyTeamId } from '../teamsearch.ts';
+import { useCurrentSeason } from '../seasons.ts';
 
 const GAMES = 20;
 const thisSeason = () => { const y = new Date().getFullYear(); return `${y}-${String(y + 1).slice(2)}`; };
-const asRoster = (t: Team): Roster => ({ teamId: t.id, name: t.name, color: t.color, color2: t.color2, players: t.players.map((p) => ({ ...p })) });
+const asRoster = rosterOf;
 
 interface Row { opp: string; home: boolean; date: string }
 const blankRows = (): Row[] => Array.from({ length: GAMES }, () => ({ opp: '', home: true, date: '' }));
@@ -22,11 +23,13 @@ export function Schedule() {
   const teams = (useLiveQuery(() => db.teams.toArray(), []) ?? []).filter((t) => !t.deleted);
   const games = useLiveQuery(() => db.games.toArray(), []) ?? [];
   const me = teams.find((t) => t.id === myId);
+  const cur = useCurrentSeason();
   const [season, setSeason] = useState(thisSeason);
+  const seasonId = cur?.name === season ? cur.id : undefined;
   const [rows, setRows] = useState(blankRows);
   const set = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
-  const taken = new Set(games.filter((g) => !g.deleted && g.season === season).map((g) => g.gameNo));
+  const taken = new Set(games.filter((g) => !g.deleted && (g.season === season || g.seasonId === seasonId)).map((g) => g.gameNo));
   const filled = rows.map((r, i) => ({ r, n: i + 1 })).filter(({ r, n }) => r.opp.trim() && !taken.has(n));
 
   if (!me) {
@@ -48,7 +51,7 @@ export function Schedule() {
       const g: Game = {
         id, viewToken: token(), date: r.date ? `${r.date}T19:00` : `${new Date().toISOString().slice(0, 10)}T19:00`, venue: '', level: me.league ?? '', officials: '', scorekeeper: '',
         rules: { ...preset }, home: r.home ? mine : oppRoster, away: r.home ? oppRoster : mine,
-        season, gameNo: n, status: 'scheduled', notes: '', created: Date.now(), updated: Date.now(),
+        season, seasonId, gameNo: n, status: 'scheduled', notes: '', created: Date.now(), updated: Date.now(),
       };
       await db.secrets.put({ gameId: id, pin: String(Math.floor(1000 + Math.random() * 9000)) });
       await saveGame(g);
@@ -59,7 +62,7 @@ export function Schedule() {
 
   return (
     <div className="page">
-      <div className="topbar"><button className="btn icon ghost" aria-label="Back" onClick={() => nav('/')}>‹</button><h1>Season schedule</h1></div>
+      <div className="topbar"><button className="btn icon ghost" aria-label="Back" onClick={() => nav('/')}>‹</button><h1>Enter schedule by hand</h1></div>
       <div className="col">
         <div className="card col">
           <div className="row">
