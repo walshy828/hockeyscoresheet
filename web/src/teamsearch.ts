@@ -31,4 +31,4 @@ export function useMyTeam(): Team | undefined {
 }
 
 /** A game's own copy of a library team (players are cloned so later team edits don't rewrite history). */
-export const rosterOf = (t: Team, players: Player[] = []): Roster => ({ teamId: t.id, name: t.name, color: t.color, color2: t.color2, logo: t.logo, players: players.map((p) => { const { scratched: _s, notes: _n, link: _l, ...r } = p; return { ...r }; }) });
+export const rosterOf = (t: Team, players: Player[] = []): Roster => ({ teamId: t.id, name: t.name, color: t.color, color2: t.color2, logo: t.logo, players: players.map((p) => { const { scratched: _s, notes: _n, link: _l, contacts: _c, ...r } = p; return { ...r }; }) });

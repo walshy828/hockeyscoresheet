@@ -39,7 +39,27 @@ async function scoreGoal(page: Page, num: string, viaRink = false) {
 
 const score = (page: Page, side: 'home' | 'away') => page.locator(`.ls-score.${side}`);
 
-test('offline scoring never loses data, syncs on reconnect, viewer sees it live', async ({ page, context, browser, request }) => {
+/**
+ * Needs a Team Admin (or coach) account with a password, in an organization:
+ *   E2E_EMAIL=coach@example.test E2E_PASSWORD=… npx playwright test
+ */
+const EMAIL = process.env.E2E_EMAIL ?? '';
+const PASSWORD = process.env.E2E_PASSWORD ?? '';
+
+async function signIn(page: Page) {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  const saved = page.getByRole('button', { name: new RegExp(EMAIL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') });
+  if (await saved.count()) await saved.first().click(); else await page.getByLabel('Email').fill(EMAIL);
+  await page.getByLabel(/^Password/).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Games' })).toBeVisible();
+}
+
+test.skip(!EMAIL || !PASSWORD, 'set E2E_EMAIL and E2E_PASSWORD');
+
+test('offline sign-in and scoring never lose data, sync on reconnect, parents see it live', async ({ page, context, browser }) => {
+  await signIn(page);
   await createGame(page);
   // service worker must be ready before we go offline
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
@@ -52,48 +72,51 @@ test('offline scoring never loses data, syncs on reconnect, viewer sees it live'
   await expect(score(page, 'home')).toHaveText('1');
   await expect(page.locator('.ls-sync')).toContainText('Synced', { timeout: 20_000 });
 
-  // find view token via the share sheet link
+  // public link for parents: off by default, turned on from the share sheet
   await page.getByRole('button', { name: 'Share and export' }).click();
+  await page.getByRole('checkbox', { name: /Public link/ }).click(); // saved on the server, then shown
+  await expect(page.locator('code').first()).toContainText('/p/');
   const link = (await page.locator('code').first().textContent())!.trim();
   await page.keyboard.press('Escape');
-  const token = link.split('/v/')[1];
-  const api = (await request.get(`/api/view/${token}`)).json();
-  expect((await api).events.filter((e: any) => e.type === 'goal')).toHaveLength(1);
+  expect(link).toMatch(/\/p\/[\w-]{40,}$/);
 
-  // open a viewer in a separate context
+  // a parent, not signed in, in a separate browser
   const vctx = await browser.newContext();
   const viewer = await vctx.newPage();
-  await viewer.goto(`/v/${token}`);
+  await viewer.goto(link);
   await expect(viewer.locator('.ls-score.home')).toHaveText('1');
   await expect(viewer.locator('.syncchip')).toContainText('LIVE');
+  // parents get the scoresheet, not the coaching detail
+  await expect(viewer.getByRole('button', { name: 'Shots' })).toHaveCount(0);
+  await expect(viewer.getByRole('button', { name: 'Lines' })).toHaveCount(0);
+  await expect(viewer.getByRole('radio', { name: 'Score' })).toHaveCount(0);
 
-  // ---- go offline: score two more goals + a shot, then reload the page ----
+  // ---- offline: two more goals, then reload (session resumes from the device) ----
   await context.setOffline(true);
   await scoreGoal(page, '9');
   await scoreGoal(page, '7');
   await expect(score(page, 'home')).toHaveText('3');
   await expect(page.locator('.ls-sync')).toContainText(/Offline/);
-  await page.reload(); // app shell + data must come from the device
+  await page.reload();
   await expect(page.locator('.ls-top')).toContainText(home);
   await expect(score(page, 'home')).toHaveText('3');
-  // viewer hasn't seen them yet
-  await expect(viewer.locator('.ls-score.home')).toHaveText('1');
+  const gameUrl = page.url();
+
+  // ---- still offline: sign out, sign back in with the password checked on the device ----
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign out anyway' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await signIn(page);
+  await page.goto(gameUrl);
+  await expect(score(page, 'home')).toHaveText('3');
+  await expect(viewer.locator('.ls-score.home')).toHaveText('1'); // not uploaded yet
 
   // ---- back online ----
   await context.setOffline(false);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(page.locator('.ls-sync')).toContainText('Synced', { timeout: 30_000 });
-  const after = await (await request.get(`/api/view/${token}`)).json();
-  expect(after.events.filter((e: any) => e.type === 'goal')).toHaveLength(3);
   await expect(viewer.locator('.ls-score.home')).toHaveText('3', { timeout: 15_000 });
-
-  // viewer tabs work
-  await viewer.getByRole('button', { name: 'Shots' }).click();
-  await expect(viewer.locator('svg[aria-label^="Hockey rink"]')).toBeVisible();
-  await viewer.getByRole('button', { name: 'Faceoffs' }).click();
-  await viewer.getByRole('button', { name: 'Ice time' }).click();
-  await viewer.getByRole('button', { name: 'Lines' }).click();
-  await expect(viewer.getByText('Lines & units')).toBeVisible();
-  await viewer.getByRole('button', { name: 'Insights' }).click();
+  await viewer.getByRole('button', { name: 'Log' }).click();
   await vctx.close();
 });

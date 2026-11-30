@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { gradeIn, GRADE_LONG } from '../../../shared/src/grade.ts';
 import { fmtToi } from '../../../shared/src/derive.ts';
 import { playerLog, playerSummary, totalsOfLog } from '../../../shared/src/playerstats.ts';
-import type { OnlineStat, Player } from '../../../shared/src/types.ts';
+import type { Contact, OnlineStat, Player } from '../../../shared/src/types.ts';
 import { db } from '../db.ts';
 import { ClassSelect } from './ClassSelect.tsx';
 import { POS, Sheet } from './ui.tsx';
@@ -45,7 +45,8 @@ export function PlayerSheet({ player, season, online, onChange, onClose }: {
         <label className="field"><span>Scouting notes</span>
           <textarea value={player.notes ?? ''} onChange={(e) => onChange({ notes: e.target.value || undefined })} placeholder={'Shoots left, likes to cut to the slot.\nTakes lazy penalties late. Weak backhand on faceoffs.'} />
         </label>
-        <span className="muted small">🔒 Notes stay on this device and in your backups. They are never copied into games or shared links.</span>
+        <span className="muted small">🔒 Notes are for staff only: never shown to players, families or shared links, and never copied into games.</span>
+        <ContactsEditor contacts={player.contacts ?? []} onChange={(contacts) => onChange({ contacts: contacts.length ? contacts : undefined })} />
 
         {summary.length > 0 && <div className="card col"><b>What the numbers say</b>{summary.map((s) => <span key={s} className="small">• {s}</span>)}</div>}
 
@@ -83,5 +84,26 @@ export function PlayerSheet({ player, season, online, onChange, onClose }: {
         <button className="btn primary" onClick={onClose}>Done</button>
       </div>
     </Sheet>
+  );
+}
+
+/** Player and parent emails / phones. Used for "Invite roster" (read-only access for the season). Staff only. */
+function ContactsEditor({ contacts, onChange }: { contacts: Contact[]; onChange: (c: Contact[]) => void }) {
+  const upd = (i: number, patch: Partial<Contact>) => onChange(contacts.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+  return (
+    <div className="field"><span>Player &amp; family contacts</span>
+      {contacts.map((c, i) => (
+        <div className="row wrap" key={i}>
+          <select aria-label="Who" style={{ width: 110 }} value={c.label} onChange={(e) => upd(i, { label: e.target.value })}>
+            {['Player', 'Parent', 'Guardian', 'Other'].map((x) => <option key={x}>{x}</option>)}
+          </select>
+          <input className="grow" type="email" inputMode="email" autoCapitalize="off" placeholder="email@example.com" aria-label="Email" value={c.email ?? ''} onChange={(e) => upd(i, { email: e.target.value.trim() || undefined })} />
+          <input style={{ width: 150 }} type="tel" inputMode="tel" placeholder="Phone (optional)" aria-label="Phone" value={c.phone ?? ''} onChange={(e) => upd(i, { phone: e.target.value || undefined })} />
+          <button className="btn icon ghost" aria-label="Remove contact" onClick={() => onChange(contacts.filter((_, j) => j !== i))}>✕</button>
+        </div>
+      ))}
+      <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => onChange([...contacts, { label: contacts.length ? 'Parent' : 'Player' }])}>＋ Add email</button>
+      <span className="muted small">Use "Players &amp; families" on the Season page to give these people read-only access for the season. Contacts are private to staff.</span>
+    </div>
   );
 }

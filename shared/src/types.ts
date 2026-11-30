@@ -16,7 +16,14 @@ export interface Player {
   notes?: string;
   /** the player's page on the online source */
   link?: string;
+  /**
+   * Player / parent emails and phones. They give these people read-only access to the season ("Invite roster").
+   * Private like `notes`: never copied into a game, never sent to players, families or share links.
+   */
+  contacts?: Contact[];
 }
+
+export interface Contact { email?: string; phone?: string; label: string }
 
 /** Season totals read from the online source (e.g. MyHockeyLive), last synced `at`. */
 export interface OnlineStat { gp?: number; g?: number; a?: number; pts?: number; pim?: number; at: number }
@@ -129,7 +136,12 @@ export interface Season {
 
 export interface Game {
   id: string;
-  viewToken: string;
+  /** @deprecated pre-accounts share token. Public links now live on the server (see the Share sheet). */
+  viewToken?: string;
+  /** this game was merged into another one (duplicate); kept for history and undo */
+  mergedInto?: string;
+  /** the merge that hid this record (so it can be undone) */
+  mergeId?: string;
   date: string; // ISO date + time (local) e.g. 2026-10-26T19:00
   venue: string;
   level: string;

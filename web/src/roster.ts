@@ -53,7 +53,7 @@ export function syncRoster(game: Player[], team: Player[]): RosterSync {
   }
   for (const t of rest) {
     const g = t.number ? out.find((x) => !claimed.has(x.id) && !team.some((y) => y.id === x.id) && x.number === t.number) : undefined;
-    if (g) apply(g, t); else { const { scratched: _s, notes: _n, link: _l, ...pub } = t; out.push(pub); claimed.add(t.id); added++; }
+    if (g) apply(g, t); else { const { scratched: _s, notes: _n, link: _l, contacts: _c, ...pub } = t; out.push(pub); claimed.add(t.id); added++; }
   }
   return { players: out, added, updated, kept: out.filter((p) => !claimed.has(p.id)).length };
 }

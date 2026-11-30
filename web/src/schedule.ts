@@ -60,11 +60,10 @@ export async function addScheduled(season: Season, me: Team, items: SchedItem[],
     const mine = rosterOf(me, (await ensureTeamSeason(me.id, season.id)).players), theirs = rosterOf(opp, oppTs.players);
     const id = uid();
     const g: Game = {
-      id, viewToken: token(), date: `${it.date}T${it.time || '19:00'}`, venue: it.venue, level: me.league ?? season.league ?? '', officials: '', scorekeeper: '',
+      id, date: `${it.date}T${it.time || '19:00'}`, venue: it.venue, level: me.league ?? season.league ?? '', officials: '', scorekeeper: '',
       rules: { ...preset }, home: it.home ? mine : theirs, away: it.home ? theirs : mine,
       season: season.name, seasonId: season.id, gameNo: ++n, extId: it.extId, status: 'scheduled', notes: '', created: Date.now(), updated: Date.now(),
     };
-    await db.secrets.put({ gameId: id, pin: String(Math.floor(1000 + Math.random() * 9000)) });
     await saveGame(g);
     have.push({ ...g, dirty: 1 });
     added++;

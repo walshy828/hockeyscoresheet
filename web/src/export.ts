@@ -43,7 +43,7 @@ export function summaryText(g: Game, events: GameEvent[], link?: string): string
   return L.join('\n');
 }
 
-export const viewLink = (g: Game) => `${location.origin}/v/${g.viewToken}`;
+export const publicLink = (token: string) => `${location.origin}/p/${token}`;
 
 export function gameJson(g: Game, events: GameEvent[]) {
   return JSON.stringify({ app: 'hockeyscoresheet', version: 1, exported: new Date().toISOString(), games: [g], events: events.map(({ ...e }) => { delete (e as any).synced; return e; }), teams: [], secrets: [] });

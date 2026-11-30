@@ -1,4 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useCan } from '../auth.ts';
+import { same } from '../../../shared/src/merge.ts';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { db } from '../db.ts';
@@ -28,6 +30,7 @@ export function Teams() {
   const rosters = useRosterMap(season?.id);
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState(false);
+  const canCreate = useCan('doc.create'), canEditTeams = useCan('doc.edit');
   const all = teams.filter((t) => !t.deleted);
   const live = sortTeams(all.filter((t) => teamMatches(t, q, rosters.get(t.id)?.players)), myId);
   const mine = live.find((t) => t.id === myId);
@@ -50,26 +53,26 @@ export function Teams() {
         </span>
         <span className="muted small">{hero && t.league ? t.league + ' ' : ''}{n}<span aria-hidden> ›</span></span>
       </button>
-      <button className="btn ghost icon" aria-label={t.favorite ? 'Remove favorite' : 'Add favorite'} onClick={() => void db.teams.put({ ...t, favorite: !t.favorite, updated: Date.now() })}>{t.favorite ? '★' : '☆'}</button>
+      {canEditTeams && <button className="btn ghost icon" aria-label={t.favorite ? 'Remove favorite' : 'Add favorite'} onClick={() => void db.teams.put({ ...t, favorite: !t.favorite, updated: Date.now() })}>{t.favorite ? '★' : '☆'}</button>}
     </div>
     );
   };
 
   return (
     <div className="page">
-      <div className="topbar"><h1>Teams</h1><button className="btn sm primary" onClick={() => setAdding(true)}>＋ Add team</button></div>
+      <div className="topbar"><h1>Teams</h1>{canCreate && <button className="btn sm primary" onClick={() => setAdding(true)}>＋ Add team</button>}</div>
       <div className="col">
         {all.length > 1 && <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search teams or players" aria-label="Search teams or players" />}
         {all.length > 0 && live.length === 0 && <div className="card muted">No team or player matches “{q}”.</div>}
         {all.length === 0 && (
           <div className="card col empty">
-            <b>Add your team first</b>
-            <span className="muted">Find it online to pull in the logo, colours, roster and coaches, photograph a roster sheet, or paste one in.</span>
-            <button className="btn primary" onClick={() => setAdding(true)}>＋ Add team</button>
+            <b>{canCreate ? 'Add your team first' : 'No teams yet'}</b>
+            {canCreate && <span className="muted">Find it online to pull in the logo, colours, roster and coaches, photograph a roster sheet, or paste one in.</span>}
+            {canCreate && <button className="btn primary" onClick={() => setAdding(true)}>＋ Add team</button>}
           </div>
         )}
         {mine && card(mine, true)}
-        {all.length > 0 && !myId && <div className="card muted small">Pick which team is yours — open a team and tap “Set as my team”. It’s remembered per season.</div>}
+        {all.length > 0 && !myId && canEditTeams && <div className="card muted small">Pick which team is yours — open a team and tap “Set as my team”. It’s remembered per season.</div>}
         {rest.length > 0 && mine && <h3 className="section-h">Other teams</h3>}
         {rest.map((t) => card(t))}
       </div>
@@ -147,10 +150,13 @@ export function TeamEdit() {
   const [sid, setSid] = useState<string>();
   const season = seasons.find((x) => x.id === (sid ?? cur?.id)) ?? cur;
   const ts = useTeamSeason(id, season?.id);
+  const canEdit = useCan('doc.edit'), canDelete = useCan('doc.delete');
   useEffect(() => { if (stored && !t) setT(stored); }, [stored, t]);
-  // autosave: edits are persisted as you type
+  // autosave: edits are persisted as you type (only real changes: opening a team must not mark it for upload)
   useEffect(() => {
-    if (!t) return;
+    if (!t || !canEdit) return;
+    const strip = ({ updated: _u, dirty: _d, rev: _r, ...x }: any) => x;
+    if (stored && same(strip(t), strip(stored))) return;
     const h = setTimeout(() => void db.teams.put({ ...t, updated: Date.now() }), 250);
     return () => clearTimeout(h);
   }, [t]);
@@ -161,9 +167,10 @@ export function TeamEdit() {
       <div className="topbar">
         <button className="btn icon ghost" aria-label="Back" onClick={() => nav('/teams')}>‹</button>
         <h1>{t.name || 'New team'}</h1>
-        <button className="btn danger sm" onClick={() => setDel(true)}>Delete</button>
+        {canDelete && <button className="btn danger sm" onClick={() => setDel(true)}>Delete</button>}
       </div>
       <div className="col">
+        <fieldset className="ro" disabled={!canEdit}>
         <div className="card col teamhead" style={{ '--tc': t.color, '--tc2': t.color2 ?? t.color } as React.CSSProperties}>
           <div className="row" style={{ alignItems: 'flex-start' }}>
             <button className="logo-btn" aria-label={t.logo ? 'Change logo' : 'Add logo'} onClick={() => setLogoOpen(true)}>
@@ -183,6 +190,7 @@ export function TeamEdit() {
           </div>
           <span className="muted small">Name, logo and colours belong to the team and carry across seasons. Rosters, coaches and the online record are kept separately for each season below.</span>
         </div>
+        </fieldset>
 
         {season ? <SeasonBar team={t} season={season} seasons={seasons} onPick={setSid} ts={ts} /> : (
           <div className="card col"><b>No season yet</b><span className="muted small">Rosters are kept per season. Create a season to start one for this team.</span><button className="btn primary" onClick={() => nav('/season')}>Set up a season</button></div>
@@ -192,12 +200,14 @@ export function TeamEdit() {
           <div className="seg" role="tablist" aria-label="Team sections">
             {([['roster', `Roster (${ts?.players.length ?? 0})`], ['staff', `Staff (${ts?.staff.length ?? 0})`], ['info', 'Online & links']] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
           </div>
+          <fieldset className="ro col" disabled={!canEdit}>
           {tab !== 'info' && <SeasonRoster key={season.id} team={t} season={season} seasons={seasons} tab={tab} onTeam={setT} />}
           {tab === 'info' && (<>
             <OnlineLink team={t} onChange={setT} season={season} seasons={seasons} />
             {ts?.record && ts.record.gp > 0 && <div className="card"><b>Official record, {season.name}</b> <span className="muted small">({ts.record.label ?? 'online'}, synced {new Date(ts.record.at).toLocaleDateString()})</span><div style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>{ts.record.w}-{ts.record.l}-{ts.record.t} <span className="muted small" style={{ fontWeight: 500 }}>GF {ts.record.gf} · GA {ts.record.ga}</span></div></div>}
             <TeamLinks team={t} onChange={setT} />
           </>)}
+          </fieldset>
         </>)}
       </div>
       {logoOpen && <LogoPicker teamName={t.name} onClose={() => setLogoOpen(false)}

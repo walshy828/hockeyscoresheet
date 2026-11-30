@@ -911,3 +911,28 @@ table.mx { border-collapse: separate; border-spacing: 3px; font-size: 13px; font
   .proster .pr-ctl { order: 3; flex: 1 1 0; min-width: 0; width: auto !important; }
   .proster .btn.icon { order: 2; }
 }
+
+/* ---------- accounts ---------- */
+.authpage { display: flex; align-items: flex-start; justify-content: center; padding-top: calc(var(--safe-t) + 6vh); }
+.authcard { width: 100%; max-width: 420px; gap: 12px; }
+.authcard h1 { font-size: 24px; margin: 0; }
+.authbrand { display: flex; align-items: center; gap: 10px; font-size: 17px; }
+.autherr { color: var(--bad); font-weight: 650; }
+.authbanner { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; padding: calc(var(--safe-t) + 8px) 14px 8px; background: color-mix(in srgb, var(--warn) 22%, var(--glass)); border-bottom: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); font-size: 14px; }
+.authbanner span { flex: 1; }
+.avatar { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 20%, var(--surface2)); color: var(--accent); font-weight: 800; font-size: 16px; font-style: normal; }
+.avatar.lg { width: 48px; height: 48px; font-size: 20px; }
+.choice.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.choice.warn { border-color: color-mix(in srgb, var(--warn) 55%, transparent); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.badge.warn { background: color-mix(in srgb, var(--warn) 25%, transparent); color: var(--text); border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+.personrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); }
+.personrow.off, .card.off { opacity: .6; }
+.subcard { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: color-mix(in srgb, var(--surface2) 50%, transparent); }
+.subcard > summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+fieldset.ro { border: 0; padding: 0; margin: 0; min-width: 0; }
+fieldset.ro.col { display: flex; flex-direction: column; gap: 12px; }
+fieldset.ro:disabled input, fieldset.ro:disabled select, fieldset.ro:disabled textarea { opacity: .85; }
+table.tally { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.tally th, table.tally td { padding: 4px 6px; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.pickrow { align-items: center; min-height: 36px; }
+.auditrow { padding: 4px 0; border-bottom: 1px solid var(--line); }

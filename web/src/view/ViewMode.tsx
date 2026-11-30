@@ -10,6 +10,7 @@ import { teamVars, useIsDark, useLocalSetting } from '../theme.ts';
 import { LogTab } from '../tabs/Log.tsx';
 import { FocusCtx } from './parts.tsx';
 import { useScoreGate } from './pin.tsx';
+import { useCan } from '../auth.ts';
 import { GameSection } from './GameSection.tsx';
 import { ShotsSection } from './ShotsSection.tsx';
 import { FaceoffSection } from './FaceoffSection.tsx';
@@ -31,10 +32,12 @@ interface Props {
   onEdit?: () => void;
   /** set on a locked (final) on-device game */
   onReopen?: () => Promise<void>;
+  /** public share link: a parent's view (score, box score, log). No scoring, no coaching detail. */
+  publicView?: boolean;
 }
 
 /** Read-only game view, laid out like the landscape scorer: score and clock on top, then the stats sections. */
-export function ViewMode({ live, toggleMode, onGames, onEdit, onReopen }: Props) {
+export function ViewMode({ live, toggleMode, onGames, onEdit, onReopen, publicView }: Props) {
   const { game, events, d } = useGame();
   const dark = useIsDark();
   const [section, setSection] = useState<Section>('game');
@@ -42,6 +45,8 @@ export function ViewMode({ live, toggleMode, onGames, onEdit, onReopen }: Props)
   const [share, setShare] = useState(false);
   const [menu, setMenu] = useState(false);
   const gate = useScoreGate(game, toggleMode);
+  const canScore = useCan('game.score');
+  const sections = publicView ? SECTIONS.filter(([k]) => k === 'game' || k === 'log') : SECTIONS;
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => { body.current?.scrollTo({ top: 0 }); }, [section]);
 
@@ -67,12 +72,14 @@ export function ViewMode({ live, toggleMode, onGames, onEdit, onReopen }: Props)
                 {live === 'live' ? <><span className="live-dot" />LIVE</> : live === 'cached' ? 'Offline' : 'Reconnecting…'}
               </span>
             )}
-            <button className="btn sm icon" aria-label="Share and export" onClick={() => setShare(true)}>⤴</button>
+            {!publicView && <button className="btn sm icon" aria-label="Share and export" onClick={() => setShare(true)}>⤴</button>}
             {(onGames || onEdit || onReopen) && <button className="btn sm icon" aria-label="Game menu" onClick={() => setMenu(true)}>⋯</button>}
-            <div className="seg ls-mode" role="radiogroup" aria-label="Mode">
-              <button role="radio" aria-checked="false" onClick={() => void gate.enter()}>Score</button>
-              <button className="on" role="radio" aria-checked="true">View</button>
-            </div>
+            {!publicView && canScore && game.status !== 'final' && (
+              <div className="seg ls-mode" role="radiogroup" aria-label="Mode">
+                <button role="radio" aria-checked="false" onClick={() => void gate.enter()}>Score</button>
+                <button className="on" role="radio" aria-checked="true">View</button>
+              </div>
+            )}
           </div>
         </header>
         {pens.length > 0 && (
@@ -83,7 +90,7 @@ export function ViewMode({ live, toggleMode, onGames, onEdit, onReopen }: Props)
           </div>
         )}
         <nav className="vw-tabs" aria-label="Game sections">
-          {SECTIONS.map(([k, ico, label]) => (
+          {sections.map(([k, ico, label]) => (
             <button key={k} className={section === k ? 'on' : ''} aria-current={section === k ? 'page' : undefined} onClick={() => setSection(k)}><span aria-hidden="true">{ico}</span> {label}</button>
           ))}
         </nav>

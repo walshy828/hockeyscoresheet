@@ -1,10 +1,64 @@
+# Hockey Scoresheet: app + Postgres + nightly backups.
+#   cp .env.example .env     # then set ADMIN_EMAIL, APP_URL and (optionally) Gmail SMTP
+#   docker compose up -d --build
 services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: scoresheet
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-scoresheet}
+      POSTGRES_DB: scoresheet
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scoresheet -d scoresheet"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
   scoresheet:
     build: .
     ports:
       - "${HOST_PORT:-8787}:8080"
-    volumes:
-      - scoresheet-data:/data
+    environment:
+      DATABASE_URL: postgres://scoresheet:${POSTGRES_PASSWORD:-scoresheet}@db:5432/scoresheet
+      APP_URL: ${APP_URL:-http://localhost:8787}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-}
+    depends_on:
+      db:
+        condition: service_healthy
     restart: unless-stopped
+
+  # pg_dump every night at ~03:00 (container time), keeps the newest 14 in the `backups` volume
+  backup:
+    image: postgres:17-alpine
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-scoresheet}
+    volumes:
+      - backups:/backups
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          f=/backups/scoresheet-$$(date +%F).dump
+          pg_dump -h db -U scoresheet -d scoresheet -Fc -f "$$f.tmp" && mv "$$f.tmp" "$$f" && echo "backup: $$f"
+          ls -1t /backups/*.dump 2>/dev/null | tail -n +15 | xargs -r rm --
+          sleep $$(( (27 - $$(date +%-H)) % 24 * 3600 + 3600 ))
+        done
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
-  scoresheet-data:
+  pgdata:
+  backups:

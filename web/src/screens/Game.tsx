@@ -10,7 +10,9 @@ import { useActions } from '../actions.ts';
 import { ClockDisplay } from '../components/Clock.tsx';
 import { ScratchButton } from '../components/ScratchPad.tsx';
 import { ShareSheet } from '../components/ShareSheet.tsx';
-import { useNow } from '../components/ui.tsx';
+import { Sheet, useNow } from '../components/ui.tsx';
+import { useCan } from '../auth.ts';
+import { useScorerLease } from '../lease.ts';
 import { pLabel, sideName } from '../describe.ts';
 import { ScoreTab } from '../tabs/Score.tsx';
 import { ViewMode } from '../view/ViewMode.tsx';
@@ -22,19 +24,36 @@ import { GoalieSheet, goalieLabel } from '../components/GoalieSheet.tsx';
 
 export function LocalGame() {
   const { id } = useParams();
+  const nav = useNavigate();
   const [sp, setSp] = useSearchParams();
-  const game = useLiveQuery(() => db.games.get(id!), [id]);
+  const game = useLiveQuery(() => db.games.get(id!).then((g) => g ?? null), [id, db]);
   const events = useLiveQuery(() => db.events.where('gameId').equals(id!).toArray(), [id]);
+  const canScore = useCan('game.score'), canEditDoc = useCan('doc.edit');
   useEffect(() => { setActiveGame(id); return () => setActiveGame(undefined); }, [id]);
-  if (!game || !events) return <div className="page muted">Loading game…</div>;
-  const canEdit = sp.get('mode') !== 'view' && game.status !== 'final';
+  const scoring = !!game && !!events && canScore && sp.get('mode') !== 'view' && game.status !== 'final';
+  const lease = useScorerLease(id!, scoring);
+  if (game === undefined || !events) return <div className="page muted">Loading game…</div>;
+  if (!game) return <div className="page"><div className="card col"><b>Game not found</b><span className="muted">It may not have synced to this device yet, or it isn't shared with you.</span><button className="btn" onClick={() => nav('/')}>All games</button></div></div>;
+  const toView = () => setSp({ mode: 'view' }, { replace: true });
   return (
-    <GameScreen
-      game={game} events={events} canEdit={canEdit} anchor="wall"
-      saveGame={async (g) => { await saveGame(g); }}
-      toggleMode={() => setSp(canEdit ? { mode: 'view' } : {}, { replace: true })}
-      reopen={async () => { await saveGame({ ...game, status: 'live' }); }}
-    />
+    <>
+      <GameScreen
+        game={game} events={events} canEdit={scoring} anchor="wall"
+        saveGame={canEditDoc ? async (g) => { await saveGame(g); } : undefined}
+        toggleMode={canScore ? () => setSp(scoring ? { mode: 'view' } : {}, { replace: true }) : undefined}
+        reopen={canEditDoc ? async () => { await saveGame({ ...game, status: 'live' }); } : undefined}
+      />
+      {scoring && lease.holder && (
+        <Sheet title="Someone else is scoring" onClose={toView}>
+          <div className="col">
+            <p style={{ margin: 0 }}><b>{lease.holder.sameUser ? 'You' : lease.holder.name}</b> {lease.holder.sameUser ? 'are' : 'is'} scoring this game on another device right now. Two scorers would record everything twice.</p>
+            <button className="btn primary" onClick={toView}>Watch instead</button>
+            <button className="btn danger" onClick={() => void lease.take()}>Take over scoring</button>
+            <span className="muted small">Taking over tells the other device to stop. If both keep scoring, a coach can merge the two records afterwards.</span>
+          </div>
+        </Sheet>
+      )}
+    </>
   );
 }
 
@@ -80,8 +99,9 @@ export function GameScreen({ game, events, canEdit, anchor, saveGame, toggleMode
           live={live}
           toggleMode={toggleMode}
           onGames={live === undefined ? () => nav('/') : undefined}
-          onEdit={live === undefined ? () => nav(`/game/${game.id}/edit`) : undefined}
+          onEdit={live === undefined && saveGame ? () => nav(`/game/${game.id}/edit`) : undefined}
           onReopen={game.status === 'final' ? reopen : undefined}
+          publicView={live !== undefined}
         />
       )}
       {canEdit && !settings && wide && (

@@ -5,7 +5,9 @@ import { GameScreen } from './Game.tsx';
 import { setServerOffset } from '../components/Clock.tsx';
 import { setSkew } from './Game.tsx';
 
-const cacheKey = (t: string) => `hs:view:${t}`;
+const cacheKey = (t: string) => `hs:public:${t}`;
+
+/** A game's public share link (/p/<token>): read-only parent view, live over SSE, cached for offline. No login. */
 
 export function Viewer() {
   const { token } = useParams();
@@ -32,18 +34,19 @@ export function Viewer() {
     } catch { /* ignore */ }
 
     const full = async () => {
-      const r = await fetch(`/api/view/${token}`);
-      if (r.status === 404) { setMissing(true); return; }
+      const r = await fetch(`/api/public/${token}`);
+      if (r.status === 404) { setMissing(true); try { localStorage.removeItem(cacheKey(token!)); } catch { /* */ } return; }
       const j = await r.json();
       offset(j.now);
       map.current.clear();
       apply(j.game, j.events);
     };
     const connect = () => {
-      es = new EventSource(`/api/view/${token}/stream`);
+      es = new EventSource(`/api/public/${token}/stream`);
       es.onopen = () => { void full().then(() => !cancelled && setState('live')).catch(() => {}); };
       es.onmessage = (m) => {
         const j = JSON.parse(m.data);
+        if (j.gone) { es?.close(); setMissing(true); try { localStorage.removeItem(cacheKey(token!)); } catch { /* */ } return; }
         offset(j.now);
         apply(j.game, j.events);
         setState('live');
@@ -55,7 +58,7 @@ export function Viewer() {
     return () => { cancelled = true; es?.close(); };
   }, [token]);
 
-  if (missing) return <div className="page"><div className="card">This game link is no longer available.</div></div>;
+  if (missing) return <div className="page"><div className="card col"><b>This game isn't available</b><span className="muted">The team turned this link off, made a new one, or removed the game. Ask them for the current link.</span></div></div>;
   if (!game) return <div className="page muted">Loading live game…</div>;
   return <GameScreen game={game} events={events} canEdit={false} anchor="recv" live={state} />;
 }

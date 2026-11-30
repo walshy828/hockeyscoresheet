@@ -8,6 +8,8 @@ import { DEFAULT_PRESET, PRESET_LABELS } from '../../../shared/src/rules.ts';
 import { download, toast } from '../components/ui.tsx';
 import { setScoreLayout, useScoreLayout } from '../layout.ts';
 import { useNavigate } from 'react-router-dom';
+import { useCan } from '../auth.ts';
+import { AccountCard } from './Account.tsx';
 import { useAi } from '../components/ImportSheet.tsx';
 import { useCurrentSeason } from '../seasons.ts';
 import { useMyTeam } from '../teamsearch.ts';
@@ -27,6 +29,7 @@ export function Settings() {
   const [lang, setLang] = useLocalSetting('voiceLang', 'en-US');
   const preset = useLiveQuery(() => kvGet('defaultPreset', DEFAULT_PRESET), []) ?? DEFAULT_PRESET;
   const st = useSyncStatus();
+  const staff = useCan('doc.edit');
   const file = useRef<HTMLInputElement>(null);
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const counts = useLiveQuery(async () => ({ games: await db.games.count(), events: await db.events.count() }), []);
@@ -36,6 +39,7 @@ export function Settings() {
     <div className="page">
       <div className="topbar"><h1>Settings</h1></div>
       <div className="col">
+        <AccountCard />
         <div className="card col">
           <h3>Season &amp; teams</h3>
           <button className="choice" onClick={() => nav('/season')}>
@@ -44,12 +48,12 @@ export function Settings() {
           </button>
           <button className="choice" onClick={() => nav('/teams')}><span className="ico">👥</span><span><b>Teams &amp; rosters</b><small>{teamCount} team{teamCount === 1 ? '' : 's'} · logos, colours, coaches, online links</small></span></button>
         </div>
-        <div className="card col">
+        {staff && <div className="card col">
           <h3>Importing</h3>
           <div className="row"><span className={`dotstat ${ai ? 'ok' : ''}`} aria-hidden /><div className="grow"><b>{ai === null ? 'Checking AI…' : ai ? 'AI import is on' : 'AI import is off'}</b>
             <div className="muted small">{ai ? 'Photos, screenshots and PDFs of rosters and schedules are read for you. Logos can be searched or photographed.' : 'Pasted text still imports. To read photos and messy text, set ANTHROPIC_API_KEY on the server (optionally AI_MODEL) and restart.'}</div></div></div>
           <span className="muted small">Online sources: MyHockeyLive (MIAA) gives logo, colours, roster, coaches, record and the full schedule. Arbiter Live publishes schedules and scores only, so use its screenshot or link on a team's Online &amp; links tab.</span>
-        </div>
+        </div>}
         <div className="card col">
           <h3>Appearance</h3>
           <span className="muted small">Auto follows your device. Light suits a bright rink or daylight; Dark is easier on the eyes in a dim arena.</span>
@@ -87,7 +91,7 @@ export function Settings() {
           </div>
           <label className="row"><input type="checkbox" style={{ width: 24, minHeight: 24 }} checked={haptics} onChange={(e) => setHaptics(e.target.checked)} /> Vibrate on tap (Android)</label>
         </div>
-        <div className="card col">
+        {staff && <div className="card col">
           <h3>New game defaults</h3>
           <label className="field"><span>Rules preset</span>
             <select value={preset} onChange={(e) => void kvSet('defaultPreset', e.target.value)}>
@@ -100,7 +104,7 @@ export function Settings() {
               <option value="fr-CA">Français (Canada)</option><option value="sv-SE">Svenska</option><option value="fi-FI">Suomi</option>
             </select>
           </label>
-        </div>
+        </div>}
         <div className="card col">
           <h3>Data safety</h3>
           <p className="muted small" style={{ margin: 0 }}>
@@ -112,7 +116,7 @@ export function Settings() {
           {st.error && <div className="banner">Last sync error: {st.error}</div>}
           <button className="btn" onClick={() => { void syncNow().then(() => toast('Sync attempted')); }}>Sync now</button>
           <button className="btn" onClick={async () => download(`scoresheet-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(await exportAll()))}>Download full backup</button>
-          <button className="btn" onClick={() => file.current?.click()}>Restore from backup…</button>
+          {staff && <button className="btn" onClick={() => file.current?.click()}>Restore from backup…</button>}
           <input ref={file} type="file" accept="application/json,.json" hidden onChange={async (e) => {
             const f = e.target.files?.[0]; if (!f) return;
             try { await importAll(JSON.parse(await f.text())); toast('Backup restored (merged)'); } catch (err) { toast(`Restore failed: ${(err as Error).message}`); }

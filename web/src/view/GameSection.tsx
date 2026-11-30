@@ -46,7 +46,7 @@ function Summary() {
         <b style={{ color: 'var(--home)' }}>{sideName(game, 'home')}</b><b style={{ color: 'var(--away)' }}>{sideName(game, 'away')}</b>
       </div>
       <Compare label="Shots on goal" a={sog('home')} b={sog('away')} />
-      <Compare label="Faceoff win %" a={pct(fow('home'), fow('away'))} b={pct(fow('away'), fow('home'))} fmt={(n) => n + '%'} />
+      {fow('home') + fow('away') > 0 && <Compare label="Faceoff win %" a={pct(fow('home'), fow('away'))} b={pct(fow('away'), fow('home'))} fmt={(n) => n + '%'} />}
       <Compare label="Power-play goals" a={d.ppGoals.home} b={d.ppGoals.away} />
       <Compare label="Penalty minutes" a={pim('home')} b={pim('away')} />
       <div className="muted small" style={{ textAlign: 'center', marginTop: 6 }}>

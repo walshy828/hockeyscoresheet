@@ -8,10 +8,14 @@
     "test": "node --test src/"
   },
   "dependencies": {
+    "@fastify/cookie": "^11.1.5",
     "@fastify/static": "^10.1.7",
-    "fastify": "^5.12.7"
+    "fastify": "^5.12.7",
+    "nodemailer": "^10.6.2",
+    "postgres": "^4.2.0"
   },
   "devDependencies": {
-    "@types/node": "^24.0.0"
+    "@types/node": "^24.0.0",
+    "@types/nodemailer": "^8.0.2"
   }
 }

@@ -1,4 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useAuth, useCan } from '../auth.ts';
+import { viewerSettings } from '../../../shared/src/permissions.ts';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../db.ts';
@@ -52,6 +54,11 @@ export function Season() {
   const prev = season ? previousSeason(seasons, season) : undefined;
   const prevTs = useTeamSeason(me?.id, prev?.id);
   const myRef = me && season ? refFor(me, season, myTs) : undefined;
+  const canCreate = useCan('doc.create'), canEdit = useCan('doc.edit'), canScore = useCan('game.score'), canPeople = useCan('season.access');
+  const auth = useAuth();
+  const org = auth.status === 'signedIn' ? auth.org : null;
+  const showStats = org?.role !== 'viewer' || viewerSettings(org.settings).stats;
+  const openGame = (id: string) => nav(canScore ? `/game/${id}` : `/game/${id}?mode=view`);
 
   const rec = { w: 0, l: 0, t: 0, gf: 0, ga: 0 };
   for (const x of rows) {
@@ -93,7 +100,7 @@ export function Season() {
     return (
       <div className="page">
         <div className="topbar"><h1>Season</h1></div>
-        <NewSeason teams={teams} myId={myId} first onDone={() => undefined} />
+        {canCreate ? <NewSeason teams={teams} myId={myId} first onDone={() => undefined} /> : <div className="card muted">No season has been shared with you yet.</div>}
       </div>
     );
   }
@@ -103,7 +110,7 @@ export function Season() {
       <div className="topbar">
         <h1>Season</h1>
         <select className="seasonpick" aria-label="Season" value={season.id} onChange={(e) => void setCurrentSeason(e.target.value)}>{seasons.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-        <button className="btn sm" onClick={() => setCreating(true)}>＋ New</button>
+        {canCreate && <button className="btn sm" onClick={() => setCreating(true)}>＋ New</button>}
       </div>
       <div className="col">
         <div className="card hero col" style={me ? ({ '--tc': me.color, '--tc2': me.color2 ?? me.color } as React.CSSProperties) : undefined}>
@@ -114,7 +121,7 @@ export function Season() {
               <button className="btn sm" onClick={() => nav(`/teams/${me.id}`)}>Team ›</button>
             </div>
           ) : (
-            <div className="col"><b>Which team is yours this season?</b>
+            !canEdit ? <b>{season.name}</b> : <div className="col"><b>Which team is yours this season?</b>
               {teams.length ? <select aria-label="My team" value="" onChange={(e) => e.target.value && void setMyTeamId(e.target.value)}><option value="">Choose…</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select> : <button className="btn primary" onClick={() => nav('/teams')}>Add a team</button>}
             </div>
           )}
@@ -124,10 +131,11 @@ export function Season() {
             <div><b>{upcoming.length}</b><span>To play</span></div>
           </div>
           {myTs?.record && myTs.record.gp > 0 && <span className="muted small">Official ({myTs.record.label}): {myTs.record.w}-{myTs.record.l}-{myTs.record.t}</span>}
-          <button className="seasonchip" onClick={() => setSettings(true)}>{lock.locked ? `🔒 Locked — ${lockReasonText(lock.reason)}` : '🔓 Open for online sync'} · settings</button>
+          {canPeople && <button className="seasonchip" onClick={() => nav(`/org/season/${season.id}`)}>👪 Players &amp; families for {season.name} ›</button>}
+          {canEdit && <button className="seasonchip" onClick={() => setSettings(true)}>{lock.locked ? `🔒 Locked — ${lockReasonText(lock.reason)}` : '🔓 Open for online sync'} · settings</button>}
         </div>
 
-        {me && myTs && myTs.players.length === 0 && (
+        {canEdit && me && myTs && myTs.players.length === 0 && (
           <div className="card col">
             <b>{me.name} has no {season.name} roster yet</b>
             <span className="muted small">Rosters change every year, so each season keeps its own. Games you create will use this one.</span>
@@ -138,25 +146,25 @@ export function Season() {
         )}
 
         {next && (
-          <button className="card nextgame" onClick={() => nav(`/game/${next.g.id}`)}>
+          <button className="card nextgame" onClick={() => openGame(next.g.id)}>
             <span className="muted small">{next.g.status === 'live' ? '● Live now' : 'Next game'} · {dateLabel(next.g.date)}</span>
             <MatchRow g={next.g} d={next.d.score} />
             {next.g.venue && <span className="muted small">{next.g.venue}</span>}
           </button>
         )}
 
-        <button className="card choice-card" onClick={() => nav('/season/insights')}>
+        {showStats && <button className="card choice-card" onClick={() => nav('/season/insights')}>
           <span className="ico">📈</span><span className="grow"><b>Season insights</b><span className="muted small" style={{ display: 'block' }}>{played ? `Trends, special teams, faceoffs and line pairs across ${played} game${played === 1 ? '' : 's'}` : 'Unlocks as you score games'}</span></span><span aria-hidden>›</span>
-        </button>
+        </button>}
 
-        <div className="row"><h3 className="grow section-h" style={{ margin: 0 }}>Schedule</h3><button className="btn sm primary" disabled={!me || !!busy} onClick={() => setImporting('menu')}>{busy || '⤓ Import schedule'}</button></div>
-        {!me && <div className="card muted small">Choose your team above to import a schedule.</div>}
-        {rows.length === 0 && me && <div className="card muted small">No games yet. Import the schedule from MyHockeyLive, a photo or pasted text, or add games one at a time.</div>}
-        {upcoming.map((x) => <GameRow key={x.g.id} {...x} onOpen={() => nav(`/game/${x.g.id}`)} />)}
+        <div className="row"><h3 className="grow section-h" style={{ margin: 0 }}>Schedule</h3>{canCreate && <button className="btn sm primary" disabled={!me || !!busy} onClick={() => setImporting('menu')}>{busy || '⤓ Import schedule'}</button>}</div>
+        {!me && canEdit && <div className="card muted small">Choose your team above to import a schedule.</div>}
+        {rows.length === 0 && me && canCreate && <div className="card muted small">No games yet. Import the schedule from MyHockeyLive, a photo or pasted text, or add games one at a time.</div>}
+        {upcoming.map((x) => <GameRow key={x.g.id} {...x} onOpen={() => openGame(x.g.id)} />)}
         {results.length > 0 && <h3 className="section-h">Results</h3>}
-        {results.map((x) => <GameRow key={x.g.id} {...x} onOpen={() => nav(`/game/${x.g.id}`)} />)}
-        <button className="btn" onClick={() => nav('/game/new')}>＋ Add a single game</button>
-        <button className="btn ghost" onClick={() => nav('/schedule')}>Enter by hand (grid)</button>
+        {results.map((x) => <GameRow key={x.g.id} {...x} onOpen={() => openGame(x.g.id)} />)}
+        {canCreate && <button className="btn" onClick={() => nav('/game/new')}>＋ Add a single game</button>}
+        {canCreate && <button className="btn ghost" onClick={() => nav('/schedule')}>Enter by hand (grid)</button>}
       </div>
 
       {importing === 'menu' && me && (

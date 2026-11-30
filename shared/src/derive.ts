@@ -70,13 +70,40 @@ function releasable(penalties: PenaltyRec[], scoring: Side, t: number, minor: nu
     .sort((a, b) => a.end - b.end)[0];
 }
 
+/**
+ * Targets of voids that are themselves still in effect. Voiding a void restores its target
+ * (that's how a merge is undone); voiding an edit drops the edit.
+ */
+export function activeVoidTargets(all: GameEvent[]): Set<string> {
+  const voidOf = new Map<string, string[]>(); // target -> ids of voids aimed at it
+  const isVoid = new Map<string, string>();   // void id -> its target
+  for (const e of all) {
+    if (e.type !== 'void') continue;
+    isVoid.set(e.id, e.data.target);
+    const l = voidOf.get(e.data.target) ?? [];
+    l.push(e.id);
+    voidOf.set(e.data.target, l);
+  }
+  const memo = new Map<string, boolean>();
+  const active = (voidId: string, depth = 0): boolean => {
+    if (memo.has(voidId)) return memo.get(voidId)!;
+    if (depth > 50) return true;
+    const r = !(voidOf.get(voidId) ?? []).some((v) => active(v, depth + 1));
+    memo.set(voidId, r);
+    return r;
+  };
+  const out = new Set<string>();
+  for (const [id, target] of isVoid) if (active(id)) out.add(target);
+  return out;
+}
+
 /** Resolve voids/edits: returns effective events (not including void/edit events themselves). */
 export function effectiveEvents(all: GameEvent[]): GameEvent[] {
-  const voided = new Set<string>();
+  const voided = activeVoidTargets(all);
   const edits = new Map<string, GameEvent[]>();
   for (const e of all) {
-    if (e.type === 'void') voided.add(e.data.target);
-    else if (e.type === 'edit') {
+    if (voided.has(e.id)) continue;
+    if (e.type === 'edit') {
       const l = edits.get(e.data.target) ?? [];
       l.push(e);
       edits.set(e.data.target, l);

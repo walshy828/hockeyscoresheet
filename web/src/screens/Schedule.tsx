@@ -49,11 +49,10 @@ export function Schedule() {
       const mine = asRoster(me);
       const id = uid();
       const g: Game = {
-        id, viewToken: token(), date: r.date ? `${r.date}T19:00` : `${new Date().toISOString().slice(0, 10)}T19:00`, venue: '', level: me.league ?? '', officials: '', scorekeeper: '',
+        id, date: r.date ? `${r.date}T19:00` : `${new Date().toISOString().slice(0, 10)}T19:00`, venue: '', level: me.league ?? '', officials: '', scorekeeper: '',
         rules: { ...preset }, home: r.home ? mine : oppRoster, away: r.home ? oppRoster : mine,
         season, seasonId, gameNo: n, status: 'scheduled', notes: '', created: Date.now(), updated: Date.now(),
       };
-      await db.secrets.put({ gameId: id, pin: String(Math.floor(1000 + Math.random() * 9000)) });
       await saveGame(g);
     }
     toast(`${filled.length} game${filled.length === 1 ? '' : 's'} scheduled`);

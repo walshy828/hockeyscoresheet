@@ -15,7 +15,6 @@ import { ColorPair, TeamBadge } from '../components/TeamBadge.tsx';
 import { carryLineSet, emptyLineSet, findPriorLines } from '../../../shared/src/lines.ts';
 
 const localNow = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
-const randomPin = () => String(Math.floor(1000 + Math.random() * 9000));
 const blank = (name: string, color: string): Roster => ({ name, color, players: [] });
 
 export function GameForm() {
@@ -34,7 +33,6 @@ export function GameForm() {
   const rosterRows = rosterResult && rosterResult.sid === rosterSid && (rosterSid || !season) ? rosterResult.rows : undefined;
   const rosterOfTeam = (tid: string) => rosterRows?.find((r) => r.teamId === tid)?.players ?? [];
   const copyTeam = (t: Team) => rosterOf(t, rosterOfTeam(t.id));
-  const [pin, setPin] = useState(randomPin);
   const [syncing, setSyncing] = useState<Side | null>(null);
   // per side: reuse the lines saved in that team's most recent earlier game (on by default when one exists)
   const [carry, setCarry] = useState<Record<Side, boolean | undefined>>({ home: undefined, away: undefined });
@@ -47,7 +45,7 @@ export function GameForm() {
     if (editing) { if (existing && !g) setG(existing); return; }
     if (g) return;
     void kvGet('defaultPreset', DEFAULT_PRESET).then((preset) => setG({
-      id: uid(), viewToken: token(), date: localNow(), venue: '', level: '', officials: '', scorekeeper: '',
+      id: uid(), date: localNow(), venue: '', level: '', officials: '', scorekeeper: '',
       rules: { ...PRESETS[preset] ?? PRESETS[DEFAULT_PRESET] }, home: blank('Home', '#d6322e'), away: blank('Away', '#2f6df6'),
       status: 'scheduled', notes: '', created: Date.now(), updated: Date.now(), season: season?.name, seasonId: season?.id,
     }));
@@ -64,12 +62,12 @@ export function GameForm() {
   const hasMine = !myId || g.home.teamId === myId || g.away.teamId === myId;
   const setRules = (patch: Partial<Rules>) => setG({ ...g, rules: { ...g.rules, ...patch } });
   const setSide = (s: Side, r: Roster) => setG({ ...g, [s]: r });
-  const valid = g.home.name.trim() && g.away.name.trim() && (editing || pin.length >= 4);
+  const valid = g.home.name.trim() && g.away.name.trim();
 
   const save = async () => {
-    let out = g;
+    // the season may have loaded after the form opened: a game always belongs to one (players see games by season)
+    let out = !g.seasonId && season ? { ...g, seasonId: season.id, season: g.season ?? season.name } : g;
     if (!editing) {
-      await db.secrets.put({ gameId: g.id, pin });
       for (const s of ['home', 'away'] as Side[]) {
         const prior = priorFor(s);
         if (!prior || carry[s] === false) continue;
@@ -177,14 +175,6 @@ export function GameForm() {
             <label className="field"><span>Scorekeeper</span><input value={g.scorekeeper} onChange={(e) => setG({ ...g, scorekeeper: e.target.value })} /></label>
           </div>
         </details>
-        {!editing && (
-          <div className="card col">
-            <label className="field"><span>Scorer PIN (needed to score this game from another device)</span>
-              <input inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))} />
-            </label>
-            <p className="muted small">Coaches get a read-only link — they never need the PIN. Write it down: it can't be recovered.</p>
-          </div>
-        )}
         <button className="btn primary" disabled={!valid} onClick={save}>{editing ? 'Save changes' : 'Create game & start scoring'}</button>
       </div>
       {syncing && syncPreview && (
